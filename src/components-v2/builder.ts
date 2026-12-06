@@ -330,11 +330,16 @@ export class ComponentsV2Builder {
    */
   static formatMessage(
     container: V2Container,
-    isEphemeral = false
+    isEphemeral = false,
+    files?: any[]
   ) {
-    return {
+    const payload: any = {
       flags: isEphemeral ? V2_EPHEMERAL_FLAGS : IS_COMPONENTS_V2_FLAG,
       components: [container] as any,
     };
+    if (files && files.length > 0) {
+      payload.files = files;
+    }
+    return payload;
   }
 }

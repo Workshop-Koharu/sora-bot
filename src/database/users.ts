@@ -203,4 +203,26 @@ export class UserManager {
     }
     return user;
   }
+
+  public static recordVerification(
+    userId: string,
+    method: "phone" | "email" | "button" | "captcha",
+    detail?: string
+  ): UserProfileStore {
+    const user = this.getUser(userId);
+    const now = new Date().toISOString();
+    if (method === "phone") {
+      user.verification.phoneVerified = true;
+      user.verification.phoneVerifiedAt = now;
+    } else if (method === "email") {
+      user.verification.emailVerified = true;
+      user.verification.emailAddress = detail;
+      user.verification.emailVerifiedAt = now;
+    }
+    if (!user.badges.includes("VERIFIED")) {
+      user.badges.push("VERIFIED");
+    }
+    this.saveUser(user);
+    return user;
+  }
 }

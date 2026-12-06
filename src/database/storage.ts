@@ -114,6 +114,12 @@ export class StorageManager {
       autoMessages: [],
       tickets: {
         enabled: false,
+        maxOpenPerUser: 2,
+        autoCloseHours: 24,
+        welcomeMessage: "문의가 접수되었습니다. 담당 운영진이 곧 확인하여 답변해 드립니다.",
+        preOpenModal: true,
+        confirmClose: true,
+        allowReopen: true,
         categories: [
           { id: "general", label: "일반 문의", description: "서버 이용 관련 일반적인 질문" },
           { id: "report", label: "신고 접수", description: "규칙 위반 유저 또는 악성 행동 신고" },
@@ -124,13 +130,72 @@ export class StorageManager {
       warnings: [],
       moderationAudit: [],
       wikiDocuments: [],
+      wikiCategories: [{ name: "일반" }, { name: "공지" }, { name: "가이드" }],
       points: {},
       shopItems: [
         { id: "vip_role", guildId, name: "VIP 역할", price: 1000, description: "서버 VIP 전용 역할 부여" },
         { id: "color_role", guildId, name: "색상 변경권", price: 500, description: "원하는 커스텀 색상 역할 지급" },
       ],
       verificationSessions: [],
+      logging: {
+        enabled: true,
+        channels: {},
+      },
+      leveling: {
+        enabled: true,
+        boosterMultiplier: 1.5,
+        cooldownSeconds: 30,
+        roleRewards: [],
+        channelMultipliers: {},
+      },
+      antiRaid: {
+        enabled: false,
+        minAccountAgeDays: 7,
+        raidJoinThreshold: 5,
+        raidWindowSeconds: 10,
+        blockShortUrls: true,
+        blockInvites: false,
+        profanityFilter: false,
+        regexBlacklist: [],
+        ghostPingLog: true,
+      },
+      economy: {
+        coinName: "포인트",
+        coinSymbol: "P",
+        dailyReward: 100,
+        workCooldownMinutes: 60,
+      },
+      helpConfig: {
+        title: "Sora 봇 안내 및 명령어 도움말",
+        description: "Discord Components V2 기반 서버 관리·보안·커뮤니티 올인원 봇입니다.",
+        supportUrl: "https://sora.koharu.live/server",
+      },
+      operationalHistory: [],
+      affinityCounts: {},
     };
+  }
+
+  public static recordOperation(
+    guildId: string,
+    type: string,
+    actorId: string,
+    summary: string,
+    targetId?: string
+  ): void {
+    const data = this.getGuildData(guildId);
+    if (!data.operationalHistory) data.operationalHistory = [];
+    data.operationalHistory.unshift({
+      id: `op_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type,
+      actorId,
+      targetId,
+      summary,
+      createdAt: new Date().toISOString(),
+    });
+    if (data.operationalHistory.length > 500) {
+      data.operationalHistory = data.operationalHistory.slice(0, 500);
+    }
+    this.saveGuildData(data);
   }
 
   /**

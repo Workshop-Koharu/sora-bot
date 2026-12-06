@@ -1,25 +1,110 @@
 import {
   ChatInputCommandInteraction,
+  PermissionFlagsBits,
   SlashCommandBuilder,
+  ButtonStyle,
 } from "discord.js";
 import { ComponentsV2Builder } from "../components-v2/builder.js";
+import { StorageManager } from "../database/storage.js";
 import { EMOJI_STRINGS } from "../constants/emojis.js";
 
 export const helpCommand = {
   data: new SlashCommandBuilder()
     .setName("도움말")
-    .setDescription("Sora 봇의 모든 부모 명령어와 기능 안내서를 확인합니다."),
+    .setDescription("Sora 봇 도움말 안내 설정을 비교·변경하고 전체 명령어를 확인합니다. (관리자 전용)")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addStringOption((opt) => opt.setName("제목").setDescription("새 도움말 제목"))
+    .addStringOption((opt) => opt.setName("설명").setDescription("새 도움말 안내 문구"))
+    .addStringOption((opt) => opt.setName("서포트링크").setDescription("서포트 서버 URL")),
 
   async execute(interaction: ChatInputCommandInteraction) {
+    if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+      await interaction.reply({ content: "관리자 권한이 부족합니다.", ephemeral: true });
+      return;
+    }
+
+    const data = StorageManager.getGuildData(interaction.guild.id);
+    const current = data.helpConfig || {
+      title: "Sora 봇 안내 및 명령어 도움말",
+      description: "Discord Components V2 기반 서버 관리·보안·커뮤니티 올인원 봇입니다.",
+      supportUrl: "https://sora.koharu.live/server",
+    };
+
+    const newTitle = interaction.options.getString("제목");
+    const newDesc = interaction.options.getString("설명");
+    const newUrl = interaction.options.getString("서포트링크");
+
+    if (newTitle || newDesc || newUrl) {
+      const nextTitle = newTitle ?? current.title;
+      const nextDesc = newDesc ?? current.description;
+      const nextUrl = newUrl ?? current.supportUrl;
+
+      if (nextTitle === current.title && nextDesc === current.description && nextUrl === current.supportUrl) {
+        const container = ComponentsV2Builder.container(
+          [
+            ComponentsV2Builder.text(
+              `# ${EMOJI_STRINGS.EXCLAMATION} 변경된 내용이 없습니다\n현재 도움말 설정과 동일한 값이 입력되어 적용하지 않았습니다.`
+            ),
+          ],
+          0xfee75c
+        );
+        await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+        return;
+      }
+
+      data.helpConfig = {
+        title: nextTitle,
+        description: nextDesc,
+        supportUrl: nextUrl,
+      };
+      StorageManager.saveGuildData(data);
+      StorageManager.recordOperation(
+        interaction.guild.id,
+        "help_config_update",
+        interaction.user.id,
+        "도움말 안내 설정 변경"
+      );
+
+      const container = ComponentsV2Builder.container(
+        [
+          ComponentsV2Builder.text(
+            `# ${EMOJI_STRINGS.CHECK} 도움말 설정 변경 완료\n\n• **제목:** \`${current.title}\` → \`${nextTitle}\`\n• **설명:** \`${current.description}\` → \`${nextDesc}\`\n• **서포트:** \`${current.supportUrl}\` → \`${nextUrl}\``
+          ),
+        ],
+        0x57f287
+      );
+      await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+      return;
+    }
+
     const container = ComponentsV2Builder.container(
       [
         ComponentsV2Builder.text(
-          `# ${EMOJI_STRINGS.SORA} Sora 공식 부모 명령어 안내서\n모든 명령어는 카테고리별 **부모 명령어(Parent Command) 및 서브커맨드** 체계로 정렬되어 있습니다.\n\n🌐 **공식 지원 서버:** https://kcs.koharu.live/server\n\n### 🛡️ 제재 및 보안 (관리자 전용)\n• \`/경고 [추가 | 목록 | 제거 | 초기화]\` — 멤버 경고 누적 관리\n• \`/타임아웃 [설정 | 해제]\` — 유저 채팅 제한\n• \`/차단 [설정 | 해제 | 목록]\` — 서버 밴 관리\n• \`/추방 [유저] [사유]\` — 멤버 즉시 킥\n• \`/청소 [개수]\` — 최근 메시지 대량 삭제\n• \`/채널 [잠금 | 느린모드]\` — 채널 채팅 잠금 및 슬로우모드\n\n### ⚙️ 서버 운영 및 자동화\n• \`/서버 [정보 | 설정]\` — 서버 스펙 및 봇 설정 현황\n• \`/안내 [입장 | 퇴장]\` — 가입 환영/퇴장 메시지 설정\n• \`/자동역할 [추가 | 목록 | 삭제]\` — 신규 유저/봇 역할 자동 지급\n• \`/자동메시지 [추가 | 목록 | 삭제]\` — 주기적 공지 자동 발송\n• \`/인증 [패널 | 설정]\` — 휴대폰(Sendwich), 이메일(Resend) 보안 인증 패널\n• \`/티켓 [패널 | 설정 | 닫기]\` — 1:1 고객지원 비공개 채널\n\n### 📚 지식 & 유틸리티\n• \`/위키 [조회 | 작성 | 편집 | 삭제 | 목록 | 검색]\` — 서버 전용 백과사전\n• \`/도구 [계산기 | 단위변환 | 진법변환 | 날씨 | 환율 | qr | 시간변환]\` — 생활 편의 유틸리티\n• \`/통계 [요약]\` — 봇 응답 속도 및 사용량 집계\n\n### 💰 포인트 & 엔터테인먼트\n• \`/포인트 [잔액 | 출석 | 송금 | 랭킹 | 지급]\` — 경제 시스템\n• \`/상점 [목록 | 구매 | 등록]\` — 포인트 전용 상점\n• \`/미니게임 [도박 | 복권 | 룰렛 | 업다운 | 타자연습]\` — 미니게임 모음\n\n> 웹 대시보드: https://sora.koharu.live/dashboard`
+          `# ${EMOJI_STRINGS.SORA} ${current.title}\n${current.description}\n\n아래 버튼을 눌러 기능별 명령어 목록을 확인하거나 웹 대시보드로 이동할 수 있습니다.`
+        ),
+        ComponentsV2Builder.separator(true, 1),
+        ComponentsV2Builder.actionRow(
+          ComponentsV2Builder.stringSelect(
+            "help_category_select",
+            [
+              { label: "인증 · 보안 · 로그", value: "security", description: "/인증구성, /로그설정, /안티레이드, /채널잠금" },
+              { label: "서버 관리 · 중재", value: "moderation", description: "/경고, /타임아웃, /킥, /밴, /문의구성" },
+              { label: "위키 · 자동화 · 요약", value: "wiki_auto", description: "/위키문서*, /자동역할*, /자동메시지*, /일일요약" },
+              { label: "포인트 · 게임 · 레벨", value: "economy", description: "/출석체크, /지갑, /돌림판, /슬롯머신, /레벨" },
+              { label: "유틸리티 도구", value: "utility", description: "/계산기, /날씨, /환율, /qr생성, /d데이 등" },
+            ],
+            "카테고리를 선택해 명령어를 확인하세요"
+          )
+        ),
+        ComponentsV2Builder.actionRow(
+          ComponentsV2Builder.linkButton("웹 대시보드", "https://sora.koharu.live/dashboard"),
+          ComponentsV2Builder.linkButton("서포트 서버", current.supportUrl),
+          ComponentsV2Builder.emojiButton("HELP", "help_refresh", { style: ButtonStyle.Primary })
         ),
       ],
       0x5865f2
     );
 
-    await interaction.reply(ComponentsV2Builder.formatMessage(container));
+    await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
   },
 };

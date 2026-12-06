@@ -2,326 +2,450 @@ import {
   ChatInputCommandInteraction,
   PermissionFlagsBits,
   SlashCommandBuilder,
-  ChannelType,
+  ButtonStyle,
 } from "discord.js";
 import { ComponentsV2Builder } from "../components-v2/builder.js";
 import { StorageManager } from "../database/storage.js";
 import { EMOJI_STRINGS } from "../constants/emojis.js";
 
+export function buildAutoRoleListContainer(guildId: string, filter: string, page: number) {
+  const data = StorageManager.getGuildData(guildId);
+  const filtered = filter === "all" ? data.autoRoles : data.autoRoles.filter((r) => r.target === filter);
+  const perPage = 6;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const slice = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+
+  const lines =
+    slice.length > 0
+      ? slice.map((r, i) => `${(safePage - 1) * perPage + i + 1}. <@&${r.roleId}> — 대상: \`${r.target}\` (ID: \`${r.id}\`)`)
+      : ["등록된 자동 역할이 없습니다."];
+
+  return ComponentsV2Builder.container(
+    [
+      ComponentsV2Builder.text(
+        `# ${EMOJI_STRINGS.SETTINGS} 자동 역할 목록\n• **필터:** \`${filter}\` | **페이지:** ${safePage} / ${totalPages} (총 ${filtered.length}개)\n\n${lines.join("\n")}`
+      ),
+      ComponentsV2Builder.separator(true, 1),
+      ComponentsV2Builder.actionRow(
+        ComponentsV2Builder.stringSelect(
+          "autorole_list_filter",
+          [
+            { label: "전체", value: "all", default: filter === "all" },
+            { label: "일반 유저 (human)", value: "human", default: filter === "human" },
+            { label: "봇 (bot)", value: "bot", default: filter === "bot" },
+            { label: "모두 (all)", value: "all_target", default: filter === "all_target" },
+          ],
+          "대상 필터 선택"
+        )
+      ),
+      ComponentsV2Builder.actionRow(
+        ComponentsV2Builder.emojiButton("PREV", `autorole_page_${filter}_${Math.max(1, safePage - 1)}`, {
+          disabled: safePage <= 1,
+        }),
+        ComponentsV2Builder.emojiButton("NEXT", `autorole_page_${filter}_${Math.min(totalPages, safePage + 1)}`, {
+          disabled: safePage >= totalPages,
+        }),
+        ComponentsV2Builder.emojiButton("RELOAD", `autorole_page_${filter}_${safePage}`)
+      ),
+    ],
+    0x5865f2
+  );
+}
+
+export function buildAutoMessageListContainer(guildId: string, filter: string, page: number) {
+  const data = StorageManager.getGuildData(guildId);
+  const filtered =
+    filter === "all"
+      ? data.autoMessages
+      : filter === "enabled"
+      ? data.autoMessages.filter((m) => m.enabled)
+      : data.autoMessages.filter((m) => !m.enabled);
+  const perPage = 5;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const slice = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+
+  const lines =
+    slice.length > 0
+      ? slice.map(
+          (m, i) =>
+            `${(safePage - 1) * perPage + i + 1}. \`${m.id}\` | <#${m.channelId}> | ${m.intervalMinutes}분 | 상태: **${
+              m.enabled ? "활성" : "중지됨"
+            }**\n   └ ${m.content.slice(0, 60)}${m.content.length > 60 ? "..." : ""}`
+        )
+      : ["등록된 자동 메시지가 없습니다."];
+
+  return ComponentsV2Builder.container(
+    [
+      ComponentsV2Builder.text(
+        `# ${EMOJI_STRINGS.SETTINGS} 자동 메시지 목록\n• **필터:** \`${filter}\` | **페이지:** ${safePage} / ${totalPages} (총 ${filtered.length}개)\n\n${lines.join("\n")}`
+      ),
+      ComponentsV2Builder.separator(true, 1),
+      ComponentsV2Builder.actionRow(
+        ComponentsV2Builder.stringSelect(
+          "automsg_list_filter",
+          [
+            { label: "전체", value: "all", default: filter === "all" },
+            { label: "활성화됨", value: "enabled", default: filter === "enabled" },
+            { label: "중지됨", value: "paused", default: filter === "paused" },
+          ],
+          "상태 필터 선택"
+        )
+      ),
+      ComponentsV2Builder.actionRow(
+        ComponentsV2Builder.emojiButton("PREV", `automsg_page_${filter}_${Math.max(1, safePage - 1)}`, {
+          disabled: safePage <= 1,
+        }),
+        ComponentsV2Builder.emojiButton("NEXT", `automsg_page_${filter}_${Math.min(totalPages, safePage + 1)}`, {
+          disabled: safePage >= totalPages,
+        }),
+        ComponentsV2Builder.emojiButton("RELOAD", `automsg_page_${filter}_${safePage}`)
+      ),
+    ],
+    0x5865f2
+  );
+}
+
 export const automationCommands = [
-  // 1. /안내 [입장 | 퇴장]
+  // 1. /가입안내설정 (!!)
   {
     data: new SlashCommandBuilder()
-      .setName("안내")
-      .setDescription("멤버 입장/퇴장 메시지 설정 (관리자 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-      .addSubcommand((sub) =>
-        sub
-          .setName("입장")
-          .setDescription("신규 멤버 입장 시 환영 메시지를 전송할 채널과 내용을 설정합니다.")
-          .addChannelOption((opt) =>
-            opt.setName("채널").setDescription("전송할 채널").setRequired(true).addChannelTypes(ChannelType.GuildText)
-          )
-          .addStringOption((opt) =>
-            opt.setName("메시지").setDescription("환영 메시지 내용 ({user}, {server}, {count} 치환 지원)")
-          )
-          .addBooleanOption((opt) => opt.setName("활성화").setDescription("입장 메시지 사용 여부 (기본: true)"))
-      )
-      .addSubcommand((sub) =>
-        sub
-          .setName("퇴장")
-          .setDescription("멤버 퇴장 시 안내 메시지를 전송할 채널과 내용을 설정합니다.")
-          .addChannelOption((opt) =>
-            opt.setName("채널").setDescription("전송할 채널").setRequired(true).addChannelTypes(ChannelType.GuildText)
-          )
-          .addStringOption((opt) =>
-            opt.setName("메시지").setDescription("퇴장 메시지 내용 ({user}, {server}, {count} 치환 지원)")
-          )
-          .addBooleanOption((opt) => opt.setName("활성화").setDescription("퇴장 메시지 사용 여부 (기본: true)"))
-      ),
+      .setName("가입안내설정")
+      .setDescription("셀렉트와 모달로 가입 안내 채널/문구/상태를 설정하고 미리보기 후 저장합니다. (운영진 전용)")
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
     async execute(interaction: ChatInputCommandInteraction) {
       if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
-        await interaction.reply({ content: "관리자 권한이 필요합니다.", ephemeral: true });
+        await interaction.reply({ content: "운영진 권한이 필요합니다.", ephemeral: true });
         return;
       }
 
-      const subcommand = interaction.options.getSubcommand();
-      const channel = interaction.options.getChannel("채널", true);
-      const message = interaction.options.getString("메시지");
-      const enabled = interaction.options.getBoolean("활성화") ?? true;
       const data = StorageManager.getGuildData(interaction.guild.id);
+      const w = data.welcome;
 
-      if (subcommand === "입장") {
-        data.welcome.channelId = channel.id;
-        data.welcome.enabled = enabled;
-        if (message) data.welcome.messageTemplate = message;
-        StorageManager.saveGuildData(data);
-
-        const container = ComponentsV2Builder.container(
-          [
-            ComponentsV2Builder.text(
-              `# ${EMOJI_STRINGS.CHECK} 입장 환영 메시지 설정 완료\n• **채널:** <#${channel.id}>\n• **상태:** ${enabled ? "활성화" : "비활성화"}\n• **템플릿:** \`${data.welcome.messageTemplate}\``
-            ),
-          ],
-          0x57f287
-        );
-        await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
-        return;
-      }
-
-      if (subcommand === "퇴장") {
-        data.goodbye.channelId = channel.id;
-        data.goodbye.enabled = enabled;
-        if (message) data.goodbye.messageTemplate = message;
-        StorageManager.saveGuildData(data);
-
-        const container = ComponentsV2Builder.container(
-          [
-            ComponentsV2Builder.text(
-              `# ${EMOJI_STRINGS.CHECK} 퇴장 안내 메시지 설정 완료\n• **채널:** <#${channel.id}>\n• **상태:** ${enabled ? "활성화" : "비활성화"}\n• **템플릿:** \`${data.goodbye.messageTemplate}\``
-            ),
-          ],
-          0x57f287
-        );
-        await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
-        return;
-      }
+      const container = ComponentsV2Builder.container(
+        [
+          ComponentsV2Builder.text(
+            `# ${EMOJI_STRINGS.SETTINGS} 가입 안내 설정\n• **현재 상태:** ${w.enabled ? "활성" : "비활성"}\n• **현재 채널:** ${w.channelId ? `<#${w.channelId}>` : "미지정"}\n• **현재 문구:**\n> ${w.messageTemplate}\n\n채널을 선택하고 모달로 문구를 입력하면 **변경 전/후 비교 화면**을 거쳐 완료 버튼을 눌렀을 때만 DB에 저장됩니다.`
+          ),
+          ComponentsV2Builder.separator(true, 1),
+          ComponentsV2Builder.actionRow(
+            ComponentsV2Builder.channelSelect("welcome_cfg_channel", "가입 안내 채널 선택")
+          ),
+          ComponentsV2Builder.actionRow(
+            ComponentsV2Builder.button("환영 문구/활성여부 입력", "welcome_cfg_modal", ButtonStyle.Primary),
+            ComponentsV2Builder.emojiButton("CANCEL", "cancel_action")
+          ),
+        ],
+        0x5865f2
+      );
+      await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
     },
   },
 
-  // 2. /자동역할 [추가 | 목록 | 삭제]
+  // 2. /가입환영문구 (!!)
   {
     data: new SlashCommandBuilder()
-      .setName("자동역할")
-      .setDescription("신규 멤버 가입 시 자동 지급 역할 관리 (관리자 전용)")
+      .setName("가입환영문구")
+      .setDescription("현재 가입 환영 문구와 비교한 뒤 새 문구를 적용합니다. (운영진 전용)")
       .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-      .addSubcommand((sub) =>
-        sub
-          .setName("추가")
-          .setDescription("신규 멤버 대상 자동 지급 규칙을 추가합니다.")
-          .addRoleOption((opt) => opt.setName("역할").setDescription("자동 지급할 역할").setRequired(true))
-          .addStringOption((opt) =>
-            opt
-              .setName("대상")
-              .setDescription("지급 대상 (일반 유저, 봇, 또는 전체)")
-              .addChoices(
-                { name: "일반 유저 (사람만)", value: "human" },
-                { name: "봇 계정만", value: "bot" },
-                { name: "모두 (유저 + 봇)", value: "all" }
-              )
-          )
-      )
-      .addSubcommand((sub) => sub.setName("목록").setDescription("현재 등록된 자동 역할 목록을 확인합니다."))
-      .addSubcommand((sub) =>
-        sub
-          .setName("삭제")
-          .setDescription("지정한 자동 역할 규칙을 삭제합니다.")
-          .addRoleOption((opt) => opt.setName("역할").setDescription("삭제할 역할").setRequired(true))
+      .addStringOption((opt) =>
+        opt.setName("문구").setDescription("새 환영 문구 ({user}, {server}, {count} 치환 지원)").setRequired(true)
       ),
 
     async execute(interaction: ChatInputCommandInteraction) {
       if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
-        await interaction.reply({ content: "관리자 권한이 필요합니다.", ephemeral: true });
+        await interaction.reply({ content: "운영진 권한이 필요합니다.", ephemeral: true });
         return;
       }
 
-      const subcommand = interaction.options.getSubcommand();
+      const nextMsg = interaction.options.getString("문구", true).trim();
       const data = StorageManager.getGuildData(interaction.guild.id);
+      const prevMsg = data.welcome.messageTemplate;
 
-      if (subcommand === "추가") {
-        const role = interaction.options.getRole("역할", true);
-        const target = (interaction.options.getString("대상") || "all") as "human" | "bot" | "all";
+      if (nextMsg.length > 1500) {
+        await interaction.reply({ content: "환영 문구는 1500자를 초과할 수 없습니다.", ephemeral: true });
+        return;
+      }
 
-        const exists = data.autoRoles.find((r) => r.roleId === role.id && r.target === target);
-        if (exists) {
-          await interaction.reply({ content: "이미 동일한 역할 및 대상 규칙이 등록되어 있습니다.", ephemeral: true });
-          return;
-        }
-
-        data.autoRoles.push({
-          id: `autorole_${Date.now()}`,
-          roleId: role.id,
-          roleName: role.name,
-          target,
-          createdAt: new Date().toISOString(),
-        });
-        StorageManager.saveGuildData(data);
-
+      if (nextMsg === prevMsg) {
         const container = ComponentsV2Builder.container(
           [
             ComponentsV2Builder.text(
-              `# ${EMOJI_STRINGS.CHECK} 자동 역할 추가 완료\n• **역할:** <@&${role.id}>\n• **지급 대상:** ${target === "human" ? "일반 유저" : target === "bot" ? "봇 계정" : "모든 멤버"}`
+              `# ${EMOJI_STRINGS.EXCLAMATION} 변경된 내용이 없습니다\n현재 설정된 환영 문구와 동일합니다.`
             ),
           ],
-          0x57f287
+          0xfee75c
         );
         await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
         return;
       }
 
-      if (subcommand === "목록") {
-        if (data.autoRoles.length === 0) {
-          const container = ComponentsV2Builder.container(
-            [ComponentsV2Builder.text(`# ${EMOJI_STRINGS.HELP} 등록된 자동 지급 역할 규칙이 없습니다.`)],
-            0x747f8d
-          );
-          await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
-          return;
-        }
+      data.welcome.messageTemplate = nextMsg;
+      StorageManager.saveGuildData(data);
+      StorageManager.recordOperation(interaction.guild.id, "welcome_msg_update", interaction.user.id, "가입 환영 문구 변경");
 
-        const lines = data.autoRoles.map((r, i) => {
-          const targetStr = r.target === "human" ? "일반 유저" : r.target === "bot" ? "봇 계정" : "전체";
-          return `${i + 1}. <@&${r.roleId}> (${targetStr})`;
-        });
-
-        const container = ComponentsV2Builder.container(
-          [
-            ComponentsV2Builder.text(
-              `# ${EMOJI_STRINGS.SETTINGS} 자동 지급 역할 목록 (총 ${data.autoRoles.length}개)\n${lines.join("\n")}`
-            ),
-          ],
-          0x5865f2
-        );
-        await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
-        return;
-      }
-
-      if (subcommand === "삭제") {
-        const role = interaction.options.getRole("역할", true);
-        const prevLen = data.autoRoles.length;
-        data.autoRoles = data.autoRoles.filter((r) => r.roleId !== role.id);
-
-        if (data.autoRoles.length === prevLen) {
-          await interaction.reply({ content: "해당 역할에 대한 자동 규칙이 존재하지 않습니다.", ephemeral: true });
-          return;
-        }
-
-        StorageManager.saveGuildData(data);
-        const container = ComponentsV2Builder.container(
-          [
-            ComponentsV2Builder.text(
-              `# ${EMOJI_STRINGS.CHECK} 자동 역할 규칙 삭제 완료\n<@&${role.id}> 역할에 대한 규칙이 제거되었습니다.`
-            ),
-          ],
-          0x57f287
-        );
-        await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
-        return;
-      }
+      const container = ComponentsV2Builder.container(
+        [
+          ComponentsV2Builder.text(
+            `# ${EMOJI_STRINGS.CHECK} 가입 환영 문구 변경 완료\n• **변경 전:** ${prevMsg}\n• **변경 후:** ${nextMsg}`
+          ),
+        ],
+        0x57f287
+      );
+      await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
     },
   },
 
-  // 3. /자동메시지 [추가 | 목록 | 삭제]
+  // 3. /퇴장안내설정 (!!)
   {
     data: new SlashCommandBuilder()
-      .setName("자동메시지")
-      .setDescription("주기적 자동 공지/안내 메시지 관리 (관리자 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-      .addSubcommand((sub) =>
-        sub
-          .setName("추가")
-          .setDescription("일정 간격으로 채널에 자동 전송할 메시지를 등록합니다.")
-          .addChannelOption((opt) =>
-            opt.setName("채널").setDescription("전송할 채널").setRequired(true).addChannelTypes(ChannelType.GuildText)
-          )
-          .addIntegerOption((opt) =>
-            opt.setName("간격").setDescription("전송 주기 (분 단위, 최소 10분)").setRequired(true).setMinValue(10)
-          )
-          .addStringOption((opt) => opt.setName("내용").setDescription("전송할 메시지 본문").setRequired(true))
-      )
-      .addSubcommand((sub) => sub.setName("목록").setDescription("현재 등록된 자동 메시지 목록을 확인합니다."))
-      .addSubcommand((sub) =>
-        sub
-          .setName("삭제")
-          .setDescription("등록된 자동 메시지 ID를 지정하여 삭제합니다.")
-          .addStringOption((opt) => opt.setName("메시지id").setDescription("삭제할 메시지 ID").setRequired(true))
-      ),
+      .setName("퇴장안내설정")
+      .setDescription("셀렉트와 모달로 퇴장 안내 채널/문구/상태를 설정하고 미리보기 후 저장합니다. (운영진 전용)")
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
     async execute(interaction: ChatInputCommandInteraction) {
       if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
-        await interaction.reply({ content: "관리자 권한이 필요합니다.", ephemeral: true });
+        await interaction.reply({ content: "운영진 권한이 필요합니다.", ephemeral: true });
         return;
       }
 
-      const subcommand = interaction.options.getSubcommand();
       const data = StorageManager.getGuildData(interaction.guild.id);
+      const g = data.goodbye;
 
-      if (subcommand === "추가") {
-        const channel = interaction.options.getChannel("채널", true);
-        const interval = interaction.options.getInteger("간격", true);
-        const content = interaction.options.getString("내용", true);
+      const container = ComponentsV2Builder.container(
+        [
+          ComponentsV2Builder.text(
+            `# ${EMOJI_STRINGS.SETTINGS} 퇴장 안내 설정\n• **현재 상태:** ${g.enabled ? "활성" : "비활성"}\n• **현재 채널:** ${g.channelId ? `<#${g.channelId}>` : "미지정"}\n• **현재 문구:**\n> ${g.messageTemplate}\n\n채널을 선택하고 모달로 문구를 입력하면 **변경 전/후 비교 화면**을 거쳐 완료 버튼을 눌렀을 때만 DB에 저장됩니다.`
+          ),
+          ComponentsV2Builder.separator(true, 1),
+          ComponentsV2Builder.actionRow(
+            ComponentsV2Builder.channelSelect("goodbye_cfg_channel", "퇴장 안내 채널 선택")
+          ),
+          ComponentsV2Builder.actionRow(
+            ComponentsV2Builder.button("퇴장 문구/활성여부 입력", "goodbye_cfg_modal", ButtonStyle.Primary),
+            ComponentsV2Builder.emojiButton("CANCEL", "cancel_action")
+          ),
+        ],
+        0x5865f2
+      );
+      await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+    },
+  },
 
-        const newId = `msg_${Date.now()}`;
-        data.autoMessages.push({
-          id: newId,
-          channelId: channel.id,
-          content,
-          intervalMinutes: interval,
-          enabled: true,
-        });
-        StorageManager.saveGuildData(data);
+  // 4. /자동역할설정 (!!)
+  {
+    data: new SlashCommandBuilder()
+      .setName("자동역할설정")
+      .setDescription("입장 시 자동 지급할 역할과 대상을 선택해 미리보기 후 저장합니다. (운영진 전용)")
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
+    async execute(interaction: ChatInputCommandInteraction) {
+      if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+        await interaction.reply({ content: "운영진 권한이 필요합니다.", ephemeral: true });
+        return;
+      }
+
+      const container = ComponentsV2Builder.container(
+        [
+          ComponentsV2Builder.text(
+            `# ${EMOJI_STRINGS.ADD} 자동 역할 설정\n1. 아래에서 자동 지급할 **역할**을 선택하세요.\n2. 이어서 적용 대상(전체/일반유저/봇)을 선택하고 변경 내역을 확인한 뒤 **완료**를 누르면 저장됩니다.`
+          ),
+          ComponentsV2Builder.separator(true, 1),
+          ComponentsV2Builder.actionRow(
+            ComponentsV2Builder.roleSelect("autorole_cfg_role", "자동 지급할 역할 선택")
+          ),
+          ComponentsV2Builder.actionRow(
+            ComponentsV2Builder.stringSelect(
+              "autorole_cfg_target",
+              [
+                { label: "일반 멤버만 (human)", value: "human", default: true },
+                { label: "봇만 (bot)", value: "bot" },
+                { label: "모든 멤버 (all)", value: "all" },
+              ],
+              "적용 대상 선택"
+            )
+          ),
+          ComponentsV2Builder.actionRow(
+            ComponentsV2Builder.emojiButton("NEXT", "autorole_cfg_preview"),
+            ComponentsV2Builder.emojiButton("CANCEL", "cancel_action")
+          ),
+        ],
+        0x5865f2
+      );
+      await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+    },
+  },
+
+  // 5. /자동역할목록 (!!)
+  {
+    data: new SlashCommandBuilder()
+      .setName("자동역할목록")
+      .setDescription("등록된 자동 역할을 조건별로 페이지 단위 조회합니다. (운영진 전용)")
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+
+    async execute(interaction: ChatInputCommandInteraction) {
+      if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+        await interaction.reply({ content: "운영진 권한이 필요합니다.", ephemeral: true });
+        return;
+      }
+
+      const container = buildAutoRoleListContainer(interaction.guild.id, "all", 1);
+      await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+    },
+  },
+
+  // 6. /자동역할삭제 (!!)
+  {
+    data: new SlashCommandBuilder()
+      .setName("자동역할삭제")
+      .setDescription("대상 자동 역할의 연결 기능과 영향 멤버 수를 확인한 뒤 삭제합니다. (운영진 전용)")
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+      .addRoleOption((opt) => opt.setName("역할").setDescription("삭제할 자동 역할").setRequired(true)),
+
+    async execute(interaction: ChatInputCommandInteraction) {
+      if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+        await interaction.reply({ content: "운영진 권한이 필요합니다.", ephemeral: true });
+        return;
+      }
+
+      const role = interaction.options.getRole("역할", true);
+      const data = StorageManager.getGuildData(interaction.guild.id);
+      const existing = data.autoRoles.find((r) => r.roleId === role.id);
+
+      if (!existing) {
+        await interaction.reply({ content: `<@&${role.id}> 역할은 자동 역할에 등록되어 있지 않습니다.`, ephemeral: true });
+        return;
+      }
+
+      const linkedVerify = Object.entries(data.verification.roleMappings || {})
+        .filter(([, rid]) => rid === role.id)
+        .map(([m]) => m);
+      const affectedMembers = interaction.guild.members.cache.filter((m) => m.roles.cache.has(role.id)).size;
+
+      const container = ComponentsV2Builder.container(
+        [
+          ComponentsV2Builder.text(
+            `# ${EMOJI_STRINGS.EXCLAMATION} 자동 역할 삭제 확인\n\n` +
+              `• **삭제 대상:** <@&${role.id}> (규칙 ID: \`${existing.id}\`)\n` +
+              `• **적용 대상:** \`${existing.target}\`\n` +
+              `• **현재 역할 보유 멤버:** ${affectedMembers}명\n` +
+              `• **연결된 기능:** ${linkedVerify.length > 0 ? `인증 수단(${linkedVerify.join(", ")})` : "없음"}\n\n` +
+              `확인 버튼을 누르기 전에는 실제 데이터가 변경되지 않습니다.`
+          ),
+          ComponentsV2Builder.separator(true, 1),
+          ComponentsV2Builder.actionRow(
+            ComponentsV2Builder.emojiButton("CHECK", `confirm_autorole_del_${role.id}`, { style: ButtonStyle.Danger }),
+            ComponentsV2Builder.emojiButton("CANCEL", "cancel_action")
+          ),
+        ],
+        0xed4245
+      );
+      await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+    },
+  },
+
+  // 7. /자동메시지설정 (!!)
+  {
+    data: new SlashCommandBuilder()
+      .setName("자동메시지설정")
+      .setDescription("정기 자동 메시지를 채널/간격/내용으로 설정하고 미리보기 후 저장합니다. (운영진 전용)")
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+
+    async execute(interaction: ChatInputCommandInteraction) {
+      if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+        await interaction.reply({ content: "운영진 권한이 필요합니다.", ephemeral: true });
+        return;
+      }
+
+      const container = ComponentsV2Builder.container(
+        [
+          ComponentsV2Builder.text(
+            `# ${EMOJI_STRINGS.ADD} 자동 메시지 설정\n1. 전송할 채널을 선택하세요.\n2. 아래 버튼을 눌러 전송 간격(분)과 메시지 본문을 입력하면 **변경 전/후 비교 미리보기**로 이동합니다.`
+          ),
+          ComponentsV2Builder.separator(true, 1),
+          ComponentsV2Builder.actionRow(
+            ComponentsV2Builder.channelSelect("automsg_cfg_channel", "메시지를 전송할 채널 선택")
+          ),
+          ComponentsV2Builder.actionRow(
+            ComponentsV2Builder.button("간격/본문 입력", "automsg_cfg_modal", ButtonStyle.Primary),
+            ComponentsV2Builder.emojiButton("CANCEL", "cancel_action")
+          ),
+        ],
+        0x5865f2
+      );
+      await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+    },
+  },
+
+  // 8. /자동메시지목록 (!!)
+  {
+    data: new SlashCommandBuilder()
+      .setName("자동메시지목록")
+      .setDescription("등록된 자동 메시지를 상태별로 페이지 단위 조회합니다. (운영진 전용)")
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+
+    async execute(interaction: ChatInputCommandInteraction) {
+      if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+        await interaction.reply({ content: "운영진 권한이 필요합니다.", ephemeral: true });
+        return;
+      }
+
+      const container = buildAutoMessageListContainer(interaction.guild.id, "all", 1);
+      await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+    },
+  },
+
+  // 9. /자동메시지중지 (!!)
+  {
+    data: new SlashCommandBuilder()
+      .setName("자동메시지중지")
+      .setDescription("자동 메시지의 현재 상태를 비교한 뒤 중지하거나 재개합니다. (운영진 전용)")
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+      .addStringOption((opt) => opt.setName("메시지id").setDescription("대상 자동 메시지 ID").setRequired(true)),
+
+    async execute(interaction: ChatInputCommandInteraction) {
+      if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+        await interaction.reply({ content: "운영진 권한이 필요합니다.", ephemeral: true });
+        return;
+      }
+
+      const msgId = interaction.options.getString("메시지id", true);
+      const data = StorageManager.getGuildData(interaction.guild.id);
+      const target = data.autoMessages.find((m) => m.id === msgId);
+
+      if (!target) {
+        await interaction.reply({ content: `ID \`${msgId}\` 에 해당하는 자동 메시지를 찾을 수 없습니다.`, ephemeral: true });
+        return;
+      }
+
+      if (!target.enabled) {
         const container = ComponentsV2Builder.container(
           [
             ComponentsV2Builder.text(
-              `# ${EMOJI_STRINGS.CHECK} 자동 메시지 등록 완료\n• **ID:** \`${newId}\`\n• **채널:** <#${channel.id}>\n• **주기:** ${interval}분마다\n• **내용:** ${content}`
+              `# ${EMOJI_STRINGS.EXCLAMATION} 이미 중지된 메시지입니다\n\`${msgId}\` 자동 메시지는 이미 중지 상태입니다.`
             ),
           ],
-          0x57f287
+          0xfee75c
         );
         await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
         return;
       }
 
-      if (subcommand === "목록") {
-        if (data.autoMessages.length === 0) {
-          const container = ComponentsV2Builder.container(
-            [ComponentsV2Builder.text(`# ${EMOJI_STRINGS.HELP} 등록된 자동 메시지가 없습니다.`)],
-            0x747f8d
-          );
-          await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
-          return;
-        }
+      target.enabled = false;
+      StorageManager.saveGuildData(data);
+      StorageManager.recordOperation(interaction.guild.id, "automessage_pause", interaction.user.id, `자동메시지 중지 (${msgId})`, msgId);
 
-        const lines = data.autoMessages.map((m, i) => {
-          return `${i + 1}. \`${m.id}\` <#${m.channelId}> (${m.intervalMinutes}분 주기) - "${m.content.slice(0, 30)}..."`;
-        });
-
-        const container = ComponentsV2Builder.container(
-          [
-            ComponentsV2Builder.text(
-              `# ${EMOJI_STRINGS.SETTINGS} 등록된 자동 메시지 목록 (총 ${data.autoMessages.length}개)\n${lines.join("\n")}`
-            ),
-          ],
-          0x5865f2
-        );
-        await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
-        return;
-      }
-
-      if (subcommand === "삭제") {
-        const msgId = interaction.options.getString("메시지id", true).trim();
-        const prevLen = data.autoMessages.length;
-        data.autoMessages = data.autoMessages.filter((m) => m.id !== msgId);
-
-        if (data.autoMessages.length === prevLen) {
-          await interaction.reply({ content: "해당 ID의 자동 메시지를 찾을 수 없습니다.", ephemeral: true });
-          return;
-        }
-
-        StorageManager.saveGuildData(data);
-        const container = ComponentsV2Builder.container(
-          [
-            ComponentsV2Builder.text(
-              `# ${EMOJI_STRINGS.CHECK} 자동 메시지 삭제 완료\n메시지 ID \`${msgId}\`가 정상 삭제되었습니다.`
-            ),
-          ],
-          0x57f287
-        );
-        await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
-        return;
-      }
+      const container = ComponentsV2Builder.container(
+        [
+          ComponentsV2Builder.text(
+            `# ${EMOJI_STRINGS.CHECK} 자동 메시지 중지 완료\n• **메시지 ID:** \`${msgId}\`\n• **상태 변경:** \`활성\` → \`중지됨\``
+          ),
+        ],
+        0x57f287
+      );
+      await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
     },
   },
 ];

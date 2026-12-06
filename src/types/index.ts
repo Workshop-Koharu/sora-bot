@@ -56,11 +56,19 @@ export interface GuildTicketConfig {
   channelId?: string; // panel channel
   categoryId?: string; // tickets category
   supportRoleId?: string;
+  logChannelId?: string; // transcript/log channel
+  maxOpenPerUser?: number;
+  autoCloseHours?: number;
+  welcomeMessage?: string;
+  preOpenModal?: boolean;
+  confirmClose?: boolean;
+  allowReopen?: boolean;
   categories: Array<{
     id: string;
     label: string;
     description: string;
     emoji?: string;
+    mentionRoleId?: string;
   }>;
 }
 
@@ -122,6 +130,14 @@ export interface UserPointRecord {
   guildId: string;
   userId: string;
   points: number;
+  bankPoints?: number;
+  xp?: number;
+  level?: number;
+  messageCount?: number;
+  voiceMinutes?: number;
+  lastXpAt?: string;
+  lastWorkAt?: string;
+  birthday?: string; // MM-DD
   lastAttendanceDate?: string;
   attendanceStreak: number;
   inventory: Array<{
@@ -129,6 +145,80 @@ export interface UserPointRecord {
     itemName: string;
     acquiredAt: string;
   }>;
+}
+
+export type LogEventType =
+  | "messageDelete"
+  | "messageUpdate"
+  | "messageBulkDelete"
+  | "memberJoin"
+  | "memberLeave"
+  | "memberUpdate"
+  | "memberRoleUpdate"
+  | "voiceState"
+  | "channelUpdate"
+  | "roleUpdate"
+  | "moderation"
+  | "verification"
+  | "ticket"
+  | "serverUpdate"
+  | "inviteUpdate"
+  | "webhookUpdate"
+  | "levelUp"
+  | "economy";
+
+export interface GuildLoggingConfig {
+  enabled: boolean;
+  channels: Partial<Record<LogEventType, string>>;
+}
+
+export interface GuildLevelingConfig {
+  enabled: boolean;
+  announcementChannelId?: string;
+  boosterMultiplier: number;
+  cooldownSeconds: number;
+  roleRewards: Array<{ level: number; roleId: string }>;
+  channelMultipliers: Record<string, number>;
+}
+
+export interface GuildAntiRaidConfig {
+  enabled: boolean;
+  minAccountAgeDays: number;
+  raidJoinThreshold: number;
+  raidWindowSeconds: number;
+  blockShortUrls: boolean;
+  blockInvites: boolean;
+  profanityFilter: boolean;
+  regexBlacklist: string[];
+  ghostPingLog: boolean;
+  quarantineRoleId?: string;
+}
+
+export interface GuildEconomyConfig {
+  coinName: string;
+  coinSymbol: string;
+  dailyReward: number;
+  workCooldownMinutes: number;
+}
+
+export interface GuildHelpConfig {
+  title: string;
+  description: string;
+  supportUrl: string;
+}
+
+export interface WikiCategory {
+  name: string;
+  parent?: string;
+}
+
+export interface OperationalHistoryRecord {
+  id: string;
+  type: string;
+  actorId: string;
+  targetId?: string;
+  summary: string;
+  createdAt: string;
 }
 
 export interface ShopItem {
@@ -162,7 +252,15 @@ export interface GuildDataStore {
   warnings: WarningRecord[];
   moderationAudit: ModerationAuditRecord[];
   wikiDocuments: WikiDocument[];
+  wikiCategories: WikiCategory[];
   points: Record<string, UserPointRecord>; // userId -> data
   shopItems: ShopItem[];
   verificationSessions: VerificationSession[];
+  logging: GuildLoggingConfig;
+  leveling: GuildLevelingConfig;
+  antiRaid: GuildAntiRaidConfig;
+  economy: GuildEconomyConfig;
+  helpConfig: GuildHelpConfig;
+  operationalHistory: OperationalHistoryRecord[];
+  affinityCounts: Record<string, number>; // "userA_userB" -> interaction count
 }

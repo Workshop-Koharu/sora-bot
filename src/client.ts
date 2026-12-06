@@ -18,6 +18,8 @@ import { wikiCommands } from "./commands/wiki.js";
 import { utilityCommands } from "./commands/utility.js";
 import { gamesCommands } from "./commands/games.js";
 import { pointsCommands } from "./commands/points.js";
+import { loggingCommands } from "./commands/logging.js";
+import { levelingCommands } from "./commands/leveling.js";
 
 export function createDiscordClient(): Client {
   return new Client({
@@ -25,6 +27,10 @@ export function createDiscordClient(): Client {
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMembers,
       GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.GuildVoiceStates,
+      GatewayIntentBits.GuildModeration,
+      GatewayIntentBits.GuildInvites,
+      GatewayIntentBits.GuildWebhooks,
       GatewayIntentBits.MessageContent,
     ],
   });
@@ -45,6 +51,8 @@ export function getAllCommands(): any[] {
     ...utilityCommands,
     ...gamesCommands,
     ...pointsCommands,
+    ...loggingCommands,
+    ...levelingCommands,
   ];
 }
 
