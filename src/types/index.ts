@@ -4,6 +4,13 @@ export interface GuildVerificationConfig {
   methods: Array<"phone" | "email" | "button" | "captcha">;
   roleMappings: Record<string, string>; // method -> roleId
   messageId?: string;
+  embedTitle?: string;
+  embedDescription?: string;
+  embedColor?: string | number;
+  embedFooter?: string;
+  embedImageUrl?: string;
+  embedThumbnailUrl?: string;
+  showRoleSummary?: boolean;
   updatedAt: string;
 }
 
@@ -25,13 +32,18 @@ export interface GuildWelcomeConfig {
   enabled: boolean;
   channelId?: string;
   messageTemplate: string;
-  embedColor?: number;
+  embedTitle?: string;
+  embedColor?: string | number;
+  embedImageUrl?: string;
 }
 
 export interface GuildGoodbyeConfig {
   enabled: boolean;
   channelId?: string;
   messageTemplate: string;
+  embedTitle?: string;
+  embedColor?: string | number;
+  embedImageUrl?: string;
 }
 
 export interface GuildAutoRoleConfig {
@@ -63,6 +75,11 @@ export interface GuildTicketConfig {
   preOpenModal?: boolean;
   confirmClose?: boolean;
   allowReopen?: boolean;
+  embedTitle?: string;
+  embedDescription?: string;
+  embedColor?: string | number;
+  embedFooter?: string;
+  embedImageUrl?: string;
   categories: Array<{
     id: string;
     label: string;

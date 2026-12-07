@@ -372,10 +372,17 @@ client.on(Events.GuildMemberAdd, async (member: GuildMember) => {
           .replace(/{user}/g, `<@${member.id}>`)
           .replace(/{server}/g, guild.name)
           .replace(/{count}/g, guild.memberCount.toString());
-        const container = ComponentsV2Builder.container(
-          [ComponentsV2Builder.text(`# ${EMOJI_STRINGS.SORA} 환영합니다!\n${formatted}`)],
-          0x57f287
-        );
+        const wTitle = (data.welcome.embedTitle || "환영합니다!").replace(/{server}/g, guild.name).replace(/{user}/g, member.user.username);
+        const wColor = typeof data.welcome.embedColor === "number"
+          ? data.welcome.embedColor
+          : typeof data.welcome.embedColor === "string" && !Number.isNaN(parseInt(data.welcome.embedColor.replace("#", ""), 16))
+            ? parseInt(data.welcome.embedColor.replace("#", ""), 16)
+            : 0x57f287;
+        const wChildren: any[] = [ComponentsV2Builder.text(`# ${EMOJI_STRINGS.SORA} ${wTitle}\n${formatted}`)];
+        if (data.welcome.embedImageUrl) {
+          wChildren.push({ type: 12, items: [{ media: { url: data.welcome.embedImageUrl } }] });
+        }
+        const container = ComponentsV2Builder.container(wChildren, wColor);
         await ch.send(ComponentsV2Builder.formatMessage(container)).catch(() => {});
       }
     }
@@ -402,10 +409,17 @@ client.on(Events.GuildMemberRemove, async (member) => {
           .replace(/{user}/g, `**${member.user.username}**`)
           .replace(/{server}/g, guild.name)
           .replace(/{count}/g, guild.memberCount.toString());
-        const container = ComponentsV2Builder.container(
-          [ComponentsV2Builder.text(`# ${EMOJI_STRINGS.KCS} 퇴장 안내\n${formatted}`)],
-          0x747f8d
-        );
+        const gTitle = (data.goodbye.embedTitle || "퇴장 안내").replace(/{server}/g, guild.name).replace(/{user}/g, member.user.username);
+        const gColor = typeof data.goodbye.embedColor === "number"
+          ? data.goodbye.embedColor
+          : typeof data.goodbye.embedColor === "string" && !Number.isNaN(parseInt(data.goodbye.embedColor.replace("#", ""), 16))
+            ? parseInt(data.goodbye.embedColor.replace("#", ""), 16)
+            : 0x747f8d;
+        const gChildren: any[] = [ComponentsV2Builder.text(`# ${EMOJI_STRINGS.KCS} ${gTitle}\n${formatted}`)];
+        if (data.goodbye.embedImageUrl) {
+          gChildren.push({ type: 12, items: [{ media: { url: data.goodbye.embedImageUrl } }] });
+        }
+        const container = ComponentsV2Builder.container(gChildren, gColor);
         await ch.send(ComponentsV2Builder.formatMessage(container)).catch(() => {});
       }
     }

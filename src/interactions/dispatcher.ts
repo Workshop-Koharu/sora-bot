@@ -305,7 +305,9 @@ async function handleButton(interaction: ButtonInteraction) {
     }
 
     const data = StorageManager.getGuildData(guild.id);
+    const prevVerify = data.verification || ({} as any);
     data.verification = {
+      ...prevVerify,
       enabled: true,
       channelId: state.channelId,
       methods: state.methods,
@@ -315,6 +317,15 @@ async function handleButton(interaction: ButtonInteraction) {
     StorageManager.saveGuildData(data);
     StorageManager.recordOperation(guild.id, "verification_setup", user.id, `인증 구성 완료 (${state.methods.join(", ")})`, state.channelId);
     wizardStates.delete(`${guild.id}_${user.id}`);
+
+    const parseColor = (c?: string | number, fallback = 0x5865f2): number => {
+      if (typeof c === "number" && Number.isFinite(c)) return c;
+      if (typeof c === "string") {
+        const parsed = parseInt(c.replace("#", "").trim(), 16);
+        if (!Number.isNaN(parsed)) return parsed;
+      }
+      return fallback;
+    };
 
     const targetChannel = (await guild.channels.fetch(state.channelId).catch(() => null)) as TextChannel | null;
     if (targetChannel && targetChannel.isTextBased()) {
@@ -328,15 +339,25 @@ async function handleButton(interaction: ButtonInteraction) {
         .map((m: string) => `• **${METHOD_NAMES[m] || m}** → <@&${state.roleMappings[m]}>`)
         .join("\n");
 
+      const vCfg = data.verification;
+      const vTitle = (vCfg.embedTitle || `{server} 서버 공식 멤버 인증`).replace(/{server}/g, guild.name);
+      const vDesc = (vCfg.embedDescription || "서버의 원활한 이용과 보안을 위해 아래 인증 수단을 진행해 주세요.").replace(/{server}/g, guild.name);
+      const vFooter = vCfg.embedFooter !== undefined ? vCfg.embedFooter : "동일 역할을 지급하는 수단 중 1개만 인증할 수 있습니다.";
+      const vRoleBlock = vCfg.showRoleSummary !== false ? `\n\n${roleSummary}` : "";
+      const vFooterBlock = vFooter ? `\n\n> ${vFooter}` : "";
+
+      const panelChildren: any[] = [
+        ComponentsV2Builder.text(`# ${EMOJI_STRINGS.SORA} ${vTitle}\n${vDesc}${vRoleBlock}${vFooterBlock}`),
+      ];
+      if (vCfg.embedImageUrl) {
+        panelChildren.push({ type: 12, items: [{ media: { url: vCfg.embedImageUrl } }] });
+      }
+      panelChildren.push(ComponentsV2Builder.separator(true, 1));
+      panelChildren.push(ComponentsV2Builder.actionRow(...buttons));
+
       const publicPanel = ComponentsV2Builder.container(
-        [
-          ComponentsV2Builder.text(
-            `# ${EMOJI_STRINGS.SORA} ${guild.name} 서버 공식 멤버 인증\n서버의 원활한 이용과 보안을 위해 아래 인증 수단을 진행해 주세요.\n\n${roleSummary}\n\n> 동일 역할을 지급하는 수단은 중 1개만 인증할 수 있습니다.`
-          ),
-          ComponentsV2Builder.separator(true, 1),
-          ComponentsV2Builder.actionRow(...buttons),
-        ],
-        0x5865f2
+        panelChildren,
+        parseColor(vCfg.embedColor, 0x5865f2)
       );
       await targetChannel.send(ComponentsV2Builder.formatMessage(publicPanel));
     }
@@ -1147,16 +1168,26 @@ async function handleButton(interaction: ButtonInteraction) {
       description: c.description,
     }));
 
-    const panel = ComponentsV2Builder.container(
-      [
-        ComponentsV2Builder.text(
-          `# ${EMOJI_STRINGS.SORA} ${guild.name} 1:1 고객지원 센터\n운영진과의 비공개 문의가 필요하신 경우 아래 메뉴에서 문의 유형을 선택해 주세요.`
-        ),
-        ComponentsV2Builder.separator(true, 1),
-        ComponentsV2Builder.actionRow(ComponentsV2Builder.stringSelect("ticket_open_select", options, "문의 유형을 선택하세요")),
-      ],
-      0x5865f2
-    );
+    const tCfg = data.tickets;
+    const tTitle = (tCfg.embedTitle || `${guild.name} 1:1 고객지원 센터`).replace(/{server}/g, guild.name);
+    const tDesc = (tCfg.embedDescription || "운영진과의 비공개 문의가 필요하신 경우 아래 메뉴에서 문의 유형을 선택해 주세요.").replace(/{server}/g, guild.name);
+    const tFooter = tCfg.embedFooter ? `\n\n> ${tCfg.embedFooter}` : "";
+    const tColor = typeof tCfg.embedColor === "number"
+      ? tCfg.embedColor
+      : typeof tCfg.embedColor === "string" && !Number.isNaN(parseInt(tCfg.embedColor.replace("#", ""), 16))
+        ? parseInt(tCfg.embedColor.replace("#", ""), 16)
+        : 0x5865f2;
+
+    const panelChildren: any[] = [
+      ComponentsV2Builder.text(`# ${EMOJI_STRINGS.SORA} ${tTitle}\n${tDesc}${tFooter}`),
+    ];
+    if (tCfg.embedImageUrl) {
+      panelChildren.push({ type: 12, items: [{ media: { url: tCfg.embedImageUrl } }] });
+    }
+    panelChildren.push(ComponentsV2Builder.separator(true, 1));
+    panelChildren.push(ComponentsV2Builder.actionRow(ComponentsV2Builder.stringSelect("ticket_open_select", options, "문의 유형을 선택하세요")));
+
+    const panel = ComponentsV2Builder.container(panelChildren, tColor);
     await ch.send(ComponentsV2Builder.formatMessage(panel));
     await interaction.reply({ content: `<#${ch.id}> 채널에 문의 패널을 전송했습니다.`, ephemeral: true });
     return;
