@@ -99,9 +99,9 @@ export const pointsCommands = [
         return;
       }
 
-      const ok = PointsService.transferPoints(interaction.guild.id, interaction.user.id, receiver.id, amount);
-      if (!ok) {
-        await interaction.reply({ content: "보유 포인트가 부족합니다.", ephemeral: true });
+      const res = PointsService.transferPoints(interaction.guild.id, interaction.user.id, receiver.id, amount);
+      if (!res.success) {
+        await interaction.reply({ content: res.error || "보유 포인트가 부족합니다.", ephemeral: true });
         return;
       }
 
@@ -232,7 +232,7 @@ export const pointsCommands = [
       const amount = interaction.options.getInteger("금액", true);
       const reason = interaction.options.getString("사유") || "관리자 조정";
       const prev = PointsService.getUserRecord(interaction.guild.id, target.id).points;
-      const next = PointsService.addPoints(interaction.guild.id, target.id, amount);
+      const next = PointsService.addPoints(interaction.guild.id, target.id, amount).points;
 
       await LogService.sendLog(interaction.guild, "economy", {
         title: "관리자 포인트 조정",

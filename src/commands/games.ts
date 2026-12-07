@@ -102,7 +102,7 @@ export const gamesCommands = [
 
       const isHeads = Math.random() < 0.5;
       const win = (choice === "heads" && isHeads) || (choice === "tails" && !isHeads);
-      const newBalance = PointsService.addPoints(interaction.guild.id, interaction.user.id, win ? bet : -bet);
+      const newBalance = PointsService.addPoints(interaction.guild.id, interaction.user.id, win ? bet : -bet).points;
       const gif = MediaService.generateCoinflipGif(isHeads);
 
       const container = ComponentsV2Builder.container(
@@ -151,7 +151,7 @@ export const gamesCommands = [
       const mult = mults[winIdx];
       const payout = Math.round(bet * mult);
       const net = payout - bet;
-      const newBalance = PointsService.addPoints(interaction.guild.id, interaction.user.id, net);
+      const newBalance = PointsService.addPoints(interaction.guild.id, interaction.user.id, net).points;
       const gif = MediaService.generateWheelGif(winIdx, labels);
 
       const container = ComponentsV2Builder.container(
@@ -193,7 +193,7 @@ export const gamesCommands = [
 
       const payout = Math.round(bet * mult);
       const net = payout - bet;
-      const newBalance = PointsService.addPoints(interaction.guild.id, interaction.user.id, net);
+      const newBalance = PointsService.addPoints(interaction.guild.id, interaction.user.id, net).points;
       const gif = MediaService.generateSlotGif([r1, r2, r3], mult >= 1.5);
 
       const container = ComponentsV2Builder.container(
@@ -227,7 +227,7 @@ export const gamesCommands = [
       const chamber = Math.floor(Math.random() * 6);
       const bang = chamber === 0;
       const net = bang ? -bet : Math.round(bet * 0.5);
-      const newBalance = PointsService.addPoints(interaction.guild.id, interaction.user.id, net);
+      const newBalance = PointsService.addPoints(interaction.guild.id, interaction.user.id, net).points;
       const gif = MediaService.generateRouletteGif(bang, chamber);
 
       const container = ComponentsV2Builder.container(
@@ -265,7 +265,7 @@ export const gamesCommands = [
       else if (roll < 0.35) { reward = 150; grade = "3등 당첨! (150P)"; }
 
       const net = reward - cost;
-      const newBalance = PointsService.addPoints(interaction.guild.id, interaction.user.id, net);
+      const newBalance = PointsService.addPoints(interaction.guild.id, interaction.user.id, net).points;
 
       const container = ComponentsV2Builder.container(
         [

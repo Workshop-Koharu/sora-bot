@@ -20,6 +20,8 @@ import { gamesCommands } from "./commands/games.js";
 import { pointsCommands } from "./commands/points.js";
 import { loggingCommands } from "./commands/logging.js";
 import { levelingCommands } from "./commands/leveling.js";
+import { communityExtraCommands } from "./commands/community-extra.js";
+import { adminExtraCommands } from "./commands/admin-extra.js";
 
 export function createDiscordClient(): Client {
   return new Client({
@@ -53,6 +55,8 @@ export function getAllCommands(): any[] {
     ...pointsCommands,
     ...loggingCommands,
     ...levelingCommands,
+    ...communityExtraCommands,
+    ...adminExtraCommands,
   ];
 }
 

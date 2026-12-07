@@ -263,4 +263,26 @@ export interface GuildDataStore {
   helpConfig: GuildHelpConfig;
   operationalHistory: OperationalHistoryRecord[];
   affinityCounts: Record<string, number>; // "userA_userB" -> interaction count
+  voiceHub?: {
+    enabled: boolean;
+    lobbyChannelId?: string;
+    categoryId?: string;
+    nameTemplate: string;
+  };
+  confessionChannelId?: string;
+  rolePanels?: Array<{
+    id: string;
+    channelId: string;
+    title: string;
+    roleIds: string[];
+  }>;
+  backups?: Array<{
+    id: string;
+    createdBy: string;
+    createdAt: string;
+    channelCount: number;
+    roleCount: number;
+    snapshot: any;
+  }>;
+  questProgress?: Record<string, { date: string; claimed: boolean }>;
 }

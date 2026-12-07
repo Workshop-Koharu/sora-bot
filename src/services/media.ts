@@ -563,3 +563,4 @@ export class MediaService {
     return new AttachmentBuilder(buf, { name: "wallet.png" });
   }
 }
+

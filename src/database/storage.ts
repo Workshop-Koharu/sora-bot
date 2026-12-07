@@ -172,6 +172,13 @@ export class StorageManager {
       },
       operationalHistory: [],
       affinityCounts: {},
+      voiceHub: {
+        enabled: false,
+        nameTemplate: "{user}의 음성방",
+      },
+      rolePanels: [],
+      backups: [],
+      questProgress: {},
     };
   }
 

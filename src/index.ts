@@ -21,6 +21,7 @@ import { EMOJI_STRINGS } from "./constants/emojis.js";
 const client = createDiscordClient();
 const commands = new Collection<string, any>();
 const recentJoins = new Map<string, number[]>(); // guildId -> timestamps
+const tempVoiceChannels = new Set<string>(); // temporary voice hub channels
 
 for (const cmd of getAllCommands()) {
   commands.set(cmd.data.name, cmd);
@@ -392,6 +393,35 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
       description: `• **유저:** <@${newState.id}>\n• **내용:** ${action}`,
       color: 0x38bdf8,
     });
+
+    // Voice Hub auto-create / auto-delete
+    const data = StorageManager.getGuildData(guild.id);
+    if (data.voiceHub?.enabled && data.voiceHub.lobbyChannelId) {
+      if (newState.channelId === data.voiceHub.lobbyChannelId && newState.member) {
+        const roomName = (data.voiceHub.nameTemplate || "{user}의 음성방").replace(
+          "{user}",
+          newState.member.displayName
+        );
+        const created = await guild.channels
+          .create({
+            name: roomName,
+            type: 2, // GuildVoice
+            parent: data.voiceHub.categoryId || newState.channel?.parentId || undefined,
+          })
+          .catch(() => null);
+        if (created) {
+          tempVoiceChannels.add(created.id);
+          await newState.member.voice.setChannel(created.id).catch(() => {});
+        }
+      }
+      if (oldState.channelId && tempVoiceChannels.has(oldState.channelId)) {
+        const oldCh = oldState.channel;
+        if (oldCh && oldCh.members.size === 0) {
+          tempVoiceChannels.delete(oldCh.id);
+          await oldCh.delete("Voice Hub 빈 방 자동 정리").catch(() => {});
+        }
+      }
+    }
   }
 });
 

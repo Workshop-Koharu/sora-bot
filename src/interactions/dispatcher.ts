@@ -27,6 +27,7 @@ import { LogService, LOG_EVENT_LABELS } from "../services/logging.js";
 import { DEVELOPER_ID, EMOJI_STRINGS } from "../constants/emojis.js";
 import { updownSessions, typingSessions } from "../commands/games.js";
 import { stopwatchSessions } from "../commands/utility.js";
+import { blackjackSessions, pollSessions, drawCard, handTotal } from "../commands/community-extra.js";
 import { buildServerSettingsPage } from "../commands/server-info.js";
 import { buildAutoRoleListContainer, buildAutoMessageListContainer } from "../commands/automation.js";
 import { buildWarningListContainer, buildBanListContainer } from "../commands/moderation.js";
@@ -1282,6 +1283,165 @@ async function handleButton(interaction: ButtonInteraction) {
   }
 
   // ==================== WIKI & HELP & GAMES & STOPWATCH ====================
+  if (customId === "quest_daily_claim") {
+    const data = StorageManager.getGuildData(guild.id);
+    const today = new Date().toISOString().slice(0, 10);
+    if (!data.questProgress) data.questProgress = {};
+    if (data.questProgress[user.id]?.date === today && data.questProgress[user.id]?.claimed) {
+      await interaction.reply({ content: "이미 오늘 보상을 수령하셨습니다.", ephemeral: true });
+      return;
+    }
+    data.questProgress[user.id] = { date: today, claimed: true };
+    const rec = PointsService.getUserRecord(guild.id, user.id);
+    rec.xp = (rec.xp || 0) + 50;
+    data.points[user.id] = rec;
+    StorageManager.saveGuildData(data);
+    const newBal = PointsService.addPoints(guild.id, user.id, 250).points;
+    await interaction.update(
+      ComponentsV2Builder.formatMessage(
+        ComponentsV2Builder.container(
+          [ComponentsV2Builder.text(`# ${EMOJI_STRINGS.CHECK} 일일 퀘스트 보상 수령 완료!\n+250P & +50 XP 지급! (현재 잔액: **${newBal.toLocaleString()}P**)`)],
+          0x57f287
+        ),
+        true
+      )
+    );
+    return;
+  }
+
+  if (customId === "bj_cancel") {
+    blackjackSessions.delete(user.id);
+    await interaction.update(
+      ComponentsV2Builder.formatMessage(
+        ComponentsV2Builder.container([ComponentsV2Builder.text(`# ${EMOJI_STRINGS.CANCEL} 블랙잭 취소됨`)], 0x747f8d),
+        true
+      )
+    );
+    return;
+  }
+
+  if (customId === "bj_hit" || customId === "bj_stand") {
+    const bj = blackjackSessions.get(user.id);
+    if (!bj) {
+      await interaction.reply({ content: "진행 중인 블랙잭 게임이 없습니다. `/블랙잭` 으로 시작하세요.", ephemeral: true });
+      return;
+    }
+    if (customId === "bj_hit") {
+      bj.playerCards.push(drawCard());
+      const pTotal = handTotal(bj.playerCards);
+      if (pTotal > 21) {
+        blackjackSessions.delete(user.id);
+        const newBal = PointsService.addPoints(bj.guildId, user.id, -bj.bet).points;
+        await interaction.update(
+          ComponentsV2Builder.formatMessage(
+            ComponentsV2Builder.container(
+              [
+                ComponentsV2Builder.text(
+                  `# ${EMOJI_STRINGS.CANCEL} 블랙잭 — 버스트 패배! (${pTotal})\n• **내 패:** [${bj.playerCards.join(", ")}]\n• **변동:** -${bj.bet.toLocaleString()}P | **잔액:** **${newBal.toLocaleString()}P**`
+                ),
+              ],
+              0xed4245
+            ),
+            true
+          )
+        );
+        return;
+      }
+      await interaction.update(
+        ComponentsV2Builder.formatMessage(
+          ComponentsV2Builder.container(
+            [
+              ComponentsV2Builder.text(
+                `# ${EMOJI_STRINGS.SORA} 블랙잭 테이블 (베팅: ${bj.bet.toLocaleString()}P)\n• **내 패:** [${bj.playerCards.join(", ")}] → 합계 **${pTotal}**\n• **딜러 패:** [${bj.dealerCards[0]}, ?]`
+              ),
+              ComponentsV2Builder.actionRow(
+                ComponentsV2Builder.button("히트 (Hit)", "bj_hit", ButtonStyle.Primary),
+                ComponentsV2Builder.button("스탠드 (Stand)", "bj_stand", ButtonStyle.Success)
+              ),
+            ],
+            0x5865f2
+          ),
+          true
+        )
+      );
+      return;
+    }
+
+    // Stand
+    blackjackSessions.delete(user.id);
+    while (handTotal(bj.dealerCards) < 17) {
+      bj.dealerCards.push(drawCard());
+    }
+    const pTotal = handTotal(bj.playerCards);
+    const dTotal = handTotal(bj.dealerCards);
+    let net = 0;
+    let resText = "무승부";
+    if (dTotal > 21 || pTotal > dTotal) {
+      net = bj.bet;
+      resText = "승리!";
+    } else if (pTotal < dTotal) {
+      net = -bj.bet;
+      resText = "패배";
+    }
+    const newBal = PointsService.addPoints(bj.guildId, user.id, net).points;
+    await interaction.update(
+      ComponentsV2Builder.formatMessage(
+        ComponentsV2Builder.container(
+          [
+            ComponentsV2Builder.text(
+              `# ${net > 0 ? EMOJI_STRINGS.CHECK : net === 0 ? EMOJI_STRINGS.EXCLAMATION : EMOJI_STRINGS.CANCEL} 블랙잭 — ${resText}\n` +
+                `• **내 패:** [${bj.playerCards.join(", ")}] (**${pTotal}**)\n` +
+                `• **딜러 패:** [${bj.dealerCards.join(", ")}] (**${dTotal}**)\n` +
+                `• **변동:** ${net >= 0 ? `+${net.toLocaleString()}P` : `${net.toLocaleString()}P`} | **잔액:** **${newBal.toLocaleString()}P**`
+            ),
+          ],
+          net > 0 ? 0x57f287 : net === 0 ? 0xfee75c : 0xed4245
+        ),
+        true
+      )
+    );
+    return;
+  }
+
+  if (customId.startsWith("poll_vote_")) {
+    const rest = customId.replace("poll_vote_", "");
+    const lastIdx = rest.lastIndexOf("_");
+    const pollId = rest.slice(0, lastIdx);
+    const optIdx = Number(rest.slice(lastIdx + 1));
+    const poll = pollSessions.get(pollId);
+    if (!poll) {
+      await interaction.reply({ content: "만료된 투표입니다.", ephemeral: true });
+      return;
+    }
+    poll.votes[user.id] = optIdx;
+    const totalVotes = Object.keys(poll.votes).length;
+    const counts = poll.options.map((_, i) => Object.values(poll.votes).filter((v) => v === i).length);
+
+    const lines = poll.options.map((o, i) => {
+      const pct = totalVotes > 0 ? Math.round((counts[i] / totalVotes) * 100) : 0;
+      const bar = "█".repeat(Math.round(pct / 10)) + "░".repeat(10 - Math.round(pct / 10));
+      return `**${i + 1}. ${o}**\n\`${bar}\` ${counts[i]}표 (${pct}%)`;
+    });
+
+    const buttons = poll.options.map((opt, idx) =>
+      ComponentsV2Builder.button(`${idx + 1}. ${opt.slice(0, 20)}`, `poll_vote_${pollId}_${idx}`, ButtonStyle.Primary)
+    );
+
+    await interaction.update(
+      ComponentsV2Builder.formatMessage(
+        ComponentsV2Builder.container(
+          [
+            ComponentsV2Builder.text(`# ${EMOJI_STRINGS.SORA} ${poll.question}\n\n${lines.join("\n\n")}\n\n• **총 참여:** ${totalVotes}명`),
+            ComponentsV2Builder.separator(true, 1),
+            ComponentsV2Builder.actionRow(...buttons),
+          ],
+          0x5865f2
+        )
+      )
+    );
+    return;
+  }
+
   if (customId.startsWith("wiki_page_")) {
     const parts = customId.replace("wiki_page_", "").split("_");
     const cat = decodeURIComponent(parts[0] || "all");
@@ -1532,6 +1692,27 @@ async function handleStringSelect(interaction: StringSelectMenuInteraction) {
     return;
   }
 
+  if (customId.startsWith("selfrole_select_")) {
+    const member = await guild.members.fetch(user.id).catch(() => null);
+    if (!member) return;
+    const added: string[] = [];
+    const removed: string[] = [];
+    for (const roleId of values) {
+      if (member.roles.cache.has(roleId)) {
+        await member.roles.remove(roleId).catch(() => {});
+        removed.push(`<@&${roleId}>`);
+      } else {
+        await member.roles.add(roleId).catch(() => {});
+        added.push(`<@&${roleId}>`);
+      }
+    }
+    await interaction.reply({
+      content: `${EMOJI_STRINGS.CHECK} 역할이 업데이트되었습니다.${added.length ? `\n• 지급: ${added.join(", ")}` : ""}${removed.length ? `\n• 해제: ${removed.join(", ")}` : ""}`,
+      ephemeral: true,
+    });
+    return;
+  }
+
   if (customId === "shop_buy_select") {
     const itemId = values[0];
     const res = PointsService.buyShopItem(guild.id, user.id, itemId);
@@ -1557,7 +1738,7 @@ async function handleStringSelect(interaction: StringSelectMenuInteraction) {
     const rec = PointsService.getUserRecord(guild.id, user.id);
     rec.lastWorkAt = new Date().toISOString();
     StorageManager.saveGuildData(data);
-    const newBal = PointsService.addPoints(guild.id, user.id, reward);
+    const newBal = PointsService.addPoints(guild.id, user.id, reward).points;
     const gif = MediaService.generateWorkGif(job, reward);
 
     const container = ComponentsV2Builder.container(
