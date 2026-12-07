@@ -29,6 +29,18 @@ for (const cmd of getAllCommands()) {
 
 const SHORT_PHISHING_DOMAINS = ["bit.ly", "grabify.link", "iplogger.org", "tinyurl.com", "discord-nitro", "free-nitro"];
 
+const SUPPORT_GUILD_ID = "1569310289013379174";
+const SUPPORT_TRIGGER_ROLE_IDS = ["1569350942455767172", "1579457577190957206"];
+const SUPPORT_GRANT_ROLE_ID = "1579457736003952800";
+
+async function syncSupportComboRole(member: GuildMember): Promise<void> {
+  if (member.guild.id !== SUPPORT_GUILD_ID) return;
+  const hasTrigger = SUPPORT_TRIGGER_ROLE_IDS.some((id) => member.roles.cache.has(id));
+  if (hasTrigger && !member.roles.cache.has(SUPPORT_GRANT_ROLE_ID)) {
+    await member.roles.add(SUPPORT_GRANT_ROLE_ID, "서포트 서버 지정 역할 보유 자동 지급").catch(() => {});
+  }
+}
+
 client.once(Events.ClientReady, async (readyClient) => {
   console.log(`[Sora] Logged in as ${readyClient.user.tag}`);
 
@@ -49,6 +61,19 @@ client.once(Events.ClientReady, async (readyClient) => {
     } catch (err) {
       console.error("[Sora] Failed to register slash commands:", err);
     }
+  }
+
+  // Sync support server combo role for existing members on startup
+  const supportGuild = readyClient.guilds.cache.get(SUPPORT_GUILD_ID);
+  if (supportGuild) {
+    supportGuild.members
+      .fetch()
+      .then(async (members) => {
+        for (const m of members.values()) {
+          await syncSupportComboRole(m);
+        }
+      })
+      .catch(() => {});
   }
 
   // Periodic Scheduler (60s): Auto-messages + Voice Active Mic XP
@@ -322,6 +347,7 @@ client.on(Events.MessageBulkDelete, async (messages, channel) => {
 // ==================== MEMBER EVENTS ====================
 client.on(Events.GuildMemberAdd, async (member: GuildMember) => {
   try {
+    await syncSupportComboRole(member);
     const guild = member.guild;
     const data = StorageManager.getGuildData(guild.id);
 
@@ -435,6 +461,7 @@ client.on(Events.GuildMemberRemove, async (member) => {
 });
 
 client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
+  await syncSupportComboRole(newMember).catch(() => {});
   if (oldMember.nickname !== newMember.nickname) {
     await LogService.sendLog(newMember.guild, "memberUpdate", {
       title: "닉네임 변경",
