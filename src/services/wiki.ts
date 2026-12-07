@@ -14,7 +14,14 @@ export class WikiService {
     title: string,
     content: string,
     category: string,
-    tags: string[]
+    tags: string[],
+    options?: {
+      icon?: string;
+      parentId?: string;
+      status?: "draft" | "review" | "published";
+      isPublic?: boolean;
+      coverColor?: string;
+    }
   ): WikiDocument {
     const data = StorageManager.getGuildData(guildId);
     const cleanSlug = slug.trim().toLowerCase().replace(/\s+/g, "-");
@@ -32,6 +39,14 @@ export class WikiService {
       content: content.trim(),
       category: category.trim() || "일반",
       tags: tags.map((t) => t.trim().toLowerCase()).filter(Boolean),
+      icon: options?.icon || "📄",
+      coverColor: options?.coverColor || "from-indigo-600/40 via-purple-600/30 to-slate-900",
+      parentId: options?.parentId || "",
+      status: options?.status || "published",
+      starred: false,
+      locked: false,
+      archived: false,
+      isPublic: options?.isPublic ?? false,
       version: 1,
       authorId,
       createdAt: now,
@@ -44,6 +59,8 @@ export class WikiService {
           editorId: authorId,
           updatedAt: now,
           summary: "문서 최초 생성",
+          titleSnapshot: title.trim(),
+          contentSnapshot: content.trim(),
         },
       ],
     };
@@ -70,6 +87,9 @@ export class WikiService {
     }
 
     const current = data.wikiDocuments[idx];
+    if (current.locked) {
+      throw new Error(`잠긴 문서입니다. 웹 독스(sora.koharu.live/docs)에서 잠금을 해제한 후 편집하세요.`);
+    }
     const newVersion = current.version + 1;
     const now = new Date().toISOString();
 
@@ -85,6 +105,8 @@ export class WikiService {
       editorId,
       updatedAt: now,
       summary,
+      titleSnapshot: current.title,
+      contentSnapshot: current.content,
     });
 
     data.wikiDocuments[idx] = current;

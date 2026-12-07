@@ -342,16 +342,65 @@ export const utilityCommands = [
     },
   },
 
-  // 50. /날씨
+  // 50. /날씨 (Open-Meteo 실시간 API + wttr.in 폴백)
   {
     data: new SlashCommandBuilder()
       .setName("날씨")
-      .setDescription("도시를 지정해 현재 날씨와 단기 예보를 조회합니다.")
-      .addStringOption((opt) => opt.setName("도시").setDescription("예: 서울, 도쿄, 뉴욕").setRequired(true)),
+      .setDescription("도시를 지정해 Open-Meteo 실시간 날씨와 3일 예보를 조회합니다.")
+      .addStringOption((opt) => opt.setName("도시").setDescription("예: 서울, 부산, 도쿄, 뉴욕").setRequired(true)),
     async execute(interaction: ChatInputCommandInteraction) {
-      const city = interaction.options.getString("도시", true);
+      const city = interaction.options.getString("도시", true).trim();
       await interaction.deferReply({ ephemeral: true });
+
+      const wmoLabel = (code: number): string => {
+        if (code === 0) return "☀️ 맑음";
+        if (code <= 3) return "⛅ 구름 조금/흐림";
+        if (code === 45 || code === 48) return "🌫️ 안개";
+        if (code >= 51 && code <= 67) return "🌧️ 비/이슬비";
+        if (code >= 71 && code <= 77) return "❄️ 눈";
+        if (code >= 80 && code <= 82) return "🌦️ 소나기";
+        if (code >= 95) return "⛈️ 뇌우";
+        return "🌤️ 보통";
+      };
+
       try {
+        const geoRes = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=ko&format=json`
+        );
+        const geoJson: any = geoRes.ok ? await geoRes.json() : null;
+        const loc = geoJson?.results?.[0];
+
+        if (loc) {
+          const forecastRes = await fetch(
+            `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}` +
+              `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m` +
+              `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3`
+          );
+          if (forecastRes.ok) {
+            const f: any = await forecastRes.json();
+            const cur = f.current;
+            const daily = f.daily;
+            const forecastLines = (daily?.time || []).map((t: string, i: number) =>
+              `• **${t}:** ${wmoLabel(daily.weather_code[i])} | 최저 ${daily.temperature_2m_min[i]}°C / 최고 ${daily.temperature_2m_max[i]}°C (강수확률 ${daily.precipitation_probability_max[i] ?? 0}%)`
+            );
+            const container = ComponentsV2Builder.container(
+              [
+                ComponentsV2Builder.text(
+                  `# ${EMOJI_STRINGS.SORA} ${loc.name}${loc.country ? ` (${loc.country})` : ""} 실시간 날씨\n` +
+                    `• **상태:** ${wmoLabel(cur.weather_code)}\n` +
+                    `• **현재 기온:** **${cur.temperature_2m}°C** (체감 ${cur.apparent_temperature}°C)\n` +
+                    `• **습도:** ${cur.relative_humidity_2m}% | **풍속:** ${cur.wind_speed_10m} km/h | **강수량:** ${cur.precipitation} mm\n\n` +
+                    `### 3일 단기 예보\n${forecastLines.join("\n")}`
+                ),
+              ],
+              0x38bdf8
+            );
+            await interaction.editReply(ComponentsV2Builder.formatMessage(container, true));
+            return;
+          }
+        }
+
+        // Fallback to wttr.in
         const res = await fetch(`https://wttr.in/${encodeURIComponent(city)}?format=j1`);
         if (!res.ok) throw new Error("날씨 API 응답 오류");
         const json: any = await res.json();
@@ -366,7 +415,7 @@ export const utilityCommands = [
         );
         await interaction.editReply(ComponentsV2Builder.formatMessage(container, true));
       } catch {
-        await interaction.editReply({ content: `'${city}' 날씨 정보를 가져올 수 없습니다.` });
+        await interaction.editReply({ content: `'${city}' 날씨 정보를 가져올 수 없습니다. 도시명을 확인해 주세요.` });
       }
     },
   },

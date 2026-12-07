@@ -4,7 +4,9 @@ import {
   SlashCommandBuilder,
   ChannelType,
   TextChannel,
+  Role,
 } from "discord.js";
+import crypto from "node:crypto";
 import { ComponentsV2Builder } from "../components-v2/builder.js";
 import { StorageManager } from "../database/storage.js";
 import { UserManager } from "../database/users.js";
@@ -248,16 +250,45 @@ export const advancedSystemsCommands = [
     },
   },
 
-  // 98. /보안관리 (!!)
+  // 98. /보안관리 (!!) — 관리자 통합 관리 허브
   {
     data: new SlashCommandBuilder()
       .setName("보안관리")
-      .setDescription("서버 전체 긴급 잠금/해제 및 보안 건강 점수(100점)를 진단합니다. (관리자 전용)")
+      .setDescription("서버 긴급 잠금, 건강 진단, 웹훅/권한 감사, 슬로우모드, 역할정리, 채널복제를 관리합니다. (관리자 전용)")
       .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .addSubcommand((sub) => sub.setName("전체잠금").setDescription("서버 내 모든 텍스트 채널 채팅을 긴급 잠금합니다."))
       .addSubcommand((sub) => sub.setName("전체해제").setDescription("잠긴 텍스트 채널들의 채팅 권한을 복구합니다."))
       .addSubcommand((sub) => sub.setName("건강점수").setDescription("현재 서버 보안 설정의 건강 점수와 개선점을 진단합니다."))
-      .addSubcommand((sub) => sub.setName("웹훅점검").setDescription("서버 내 등록된 모든 웹훅 목록을 스캔합니다.")),
+      .addSubcommand((sub) => sub.setName("웹훅점검").setDescription("서버 내 등록된 모든 웹훅 목록을 스캔합니다."))
+      .addSubcommand((sub) =>
+        sub
+          .setName("슬로우모드")
+          .setDescription("지정한 채널의 슬로우모드(초)를 설정합니다.")
+          .addIntegerOption((opt) => opt.setName("초").setDescription("0(해제) ~ 21600초").setRequired(true).setMinValue(0).setMaxValue(21600))
+          .addChannelOption((opt) => opt.setName("채널").setDescription("대상 채널 (기본: 현재 채널)").addChannelTypes(ChannelType.GuildText))
+      )
+      .addSubcommand((sub) => sub.setName("권한감사").setDescription("관리자(Administrator) 권한을 가진 역할과 멤버를 감사 보고합니다."))
+      .addSubcommand((sub) => sub.setName("역할정리").setDescription("보유 멤버가 0명인 미사용 역할 목록을 스캔합니다."))
+      .addSubcommand((sub) => sub.setName("이모지목록").setDescription("서버 커스텀 이모지 목록과 URL을 추출합니다."))
+      .addSubcommand((sub) =>
+        sub
+          .setName("채널복제")
+          .setDescription("현재 채널의 설정과 권한을 그대로 복제한 새 채널을 생성합니다.")
+          .addStringOption((opt) => opt.setName("이름").setDescription("새 채널 이름 (선택)"))
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("대량역할지급")
+          .setDescription("모든 일반 멤버(또는 봇)에게 지정한 역할을 일괄 부여합니다.")
+          .addRoleOption((opt) => opt.setName("역할").setDescription("지급할 역할").setRequired(true))
+          .addStringOption((opt) =>
+            opt
+              .setName("대상")
+              .setDescription("지급 대상")
+              .addChoices({ name: "일반 유저만", value: "human" }, { name: "봇만", value: "bot" }, { name: "전체", value: "all" })
+          )
+      )
+      .addSubcommand((sub) => sub.setName("초대링크점검").setDescription("현재 활성화된 서버 초대 링크와 사용량을 점검합니다.")),
 
     async execute(interaction: ChatInputCommandInteraction) {
       if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
@@ -325,15 +356,116 @@ export const advancedSystemsCommands = [
           0x5865f2
         );
         await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+        return;
+      }
+
+      if (sub === "슬로우모드") {
+        const sec = interaction.options.getInteger("초", true);
+        const ch = (interaction.options.getChannel("채널") || interaction.channel) as TextChannel | null;
+        if (!ch || !("setRateLimitPerUser" in ch)) {
+          await interaction.reply({ content: "텍스트 채널에서만 사용할 수 있습니다.", ephemeral: true });
+          return;
+        }
+        await ch.setRateLimitPerUser(sec, `관리자(${interaction.user.tag}) 요청`);
+        await interaction.reply({
+          content: `${EMOJI_STRINGS.CHECK} <#${ch.id}> 슬로우모드를 **${sec === 0 ? "해제" : `${sec}초`}**로 설정했습니다.`,
+          ephemeral: true,
+        });
+        return;
+      }
+
+      if (sub === "권한감사") {
+        await interaction.deferReply({ ephemeral: true });
+        await guild.members.fetch().catch(() => {});
+        const adminRoles = guild.roles.cache.filter((r) => r.permissions.has(PermissionFlagsBits.Administrator));
+        const adminMembers = guild.members.cache.filter((m) => m.permissions.has(PermissionFlagsBits.Administrator) && !m.user.bot);
+        const roleLines = adminRoles.map((r) => `• <@&${r.id}> (${r.members.size}명)`).slice(0, 15).join("\n") || "없음";
+        const memberLines = adminMembers.map((m) => `• <@${m.id}> (\`${m.user.tag}\`)`).slice(0, 20).join("\n") || "없음";
+        const container = ComponentsV2Builder.container(
+          [
+            ComponentsV2Builder.text(
+              `# ${EMOJI_STRINGS.SETTINGS} 관리자 권한 보안 감사\n\n### Administrator 보유 역할 (${adminRoles.size}개)\n${roleLines}\n\n### Administrator 보유 유저 (${adminMembers.size}명)\n${memberLines}`
+            ),
+          ],
+          0xfee75c
+        );
+        await interaction.editReply(ComponentsV2Builder.formatMessage(container, true));
+        return;
+      }
+
+      if (sub === "역할정리") {
+        await guild.members.fetch().catch(() => {});
+        const emptyRoles = guild.roles.cache.filter((r) => r.id !== guild.id && !r.managed && r.members.size === 0);
+        const list = emptyRoles.map((r) => `• <@&${r.id}> (\`${r.name}\`)`).slice(0, 25).join("\n") || "미사용 역할이 없습니다.";
+        const container = ComponentsV2Builder.container(
+          [ComponentsV2Builder.text(`# ${EMOJI_STRINGS.FILTER} 멤버 0명 미사용 역할 (${emptyRoles.size}개)\n\n${list}`)],
+          0x5865f2
+        );
+        await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+        return;
+      }
+
+      if (sub === "이모지목록") {
+        const emojis = guild.emojis.cache;
+        const list = emojis.size > 0
+          ? emojis.map((e) => `• ${e.toString()} \`:${e.name}:\` — [이미지](${e.imageURL()})`).slice(0, 20).join("\n")
+          : "등록된 커스텀 이모지가 없습니다.";
+        const container = ComponentsV2Builder.container(
+          [ComponentsV2Builder.text(`# ${EMOJI_STRINGS.SORA} 서버 커스텀 이모지 (${emojis.size}개)\n\n${list}`)],
+          0x5865f2
+        );
+        await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+        return;
+      }
+
+      if (sub === "채널복제") {
+        const ch = interaction.channel as TextChannel | null;
+        if (!ch || !("clone" in ch)) {
+          await interaction.reply({ content: "복제 가능한 채널이 아닙니다.", ephemeral: true });
+          return;
+        }
+        const newName = interaction.options.getString("이름")?.trim() || `${ch.name}-copy`;
+        const cloned = await ch.clone({ name: newName, reason: `관리자(${interaction.user.tag}) 채널 복제` });
+        await interaction.reply({ content: `${EMOJI_STRINGS.CHECK} 새 채널 <#${cloned.id}> 로 복제 완료했습니다.`, ephemeral: true });
+        return;
+      }
+
+      if (sub === "대량역할지급") {
+        const role = interaction.options.getRole("역할", true) as Role;
+        const target = interaction.options.getString("대상") || "human";
+        await interaction.deferReply({ ephemeral: true });
+        const members = await guild.members.fetch();
+        let granted = 0;
+        for (const [, m] of members) {
+          if (target === "human" && m.user.bot) continue;
+          if (target === "bot" && !m.user.bot) continue;
+          if (!m.roles.cache.has(role.id)) {
+            await m.roles.add(role).then(() => granted++).catch(() => {});
+          }
+        }
+        await interaction.editReply({ content: `${EMOJI_STRINGS.CHECK} 총 **${granted}명**에게 <@&${role.id}> 역할을 지급했습니다.` });
+        return;
+      }
+
+      if (sub === "초대링크점검") {
+        const invites = await guild.invites.fetch().catch(() => null);
+        const list = invites && invites.size > 0
+          ? invites.map((inv) => `• \`${inv.code}\` (<#${inv.channelId}>) — 사용 **${inv.uses ?? 0}**회 | 생성자: ${inv.inviter ? `<@${inv.inviter.id}>` : "미상"}`).slice(0, 15).join("\n")
+          : "활성 초대 링크가 없습니다.";
+        const container = ComponentsV2Builder.container(
+          [ComponentsV2Builder.text(`# ${EMOJI_STRINGS.SHARE} 활성 초대 링크 (${invites?.size || 0}개)\n\n${list}`)],
+          0x5865f2
+        );
+        await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
       }
     },
   },
 
-  // 99. /커뮤니티
+  // 99. /커뮤니티 — 유틸리티 + 재미 올인원 허브
   {
     data: new SlashCommandBuilder()
       .setName("커뮤니티")
-      .setDescription("오늘의 운세, 타로, 결정장애 해결, 닉네임 추천, 초성퀴즈, 명언을 즐깁니다.")
+      .setDescription("번역, 단축URL, 비번생성, 랜덤 고양이/강아지, 타로, 운세, 주사위, 8볼 등 유틸·재미 기능")
       .addSubcommand((sub) => sub.setName("운세").setDescription("오늘의 행운 지수와 한마디 운세를 확인합니다."))
       .addSubcommand((sub) => sub.setName("타로").setDescription("3장의 타로 카드로 오늘의 흐름을 점칩니다."))
       .addSubcommand((sub) =>
@@ -341,7 +473,73 @@ export const advancedSystemsCommands = [
       )
       .addSubcommand((sub) => sub.setName("닉네임추천").setDescription("재미있는 랜덤 닉네임을 추천합니다."))
       .addSubcommand((sub) => sub.setName("초성퀴즈").setDescription("랜덤 초성 퀴즈를 출제합니다."))
-      .addSubcommand((sub) => sub.setName("명언").setDescription("개발자/커뮤니티 동기부여 명언을 출력합니다.")),
+      .addSubcommand((sub) => sub.setName("명언").setDescription("개발자/커뮤니티 동기부여 명언을 출력합니다."))
+      .addSubcommand((sub) =>
+        sub
+          .setName("번역")
+          .setDescription("MyMemory API로 문장을 실시간 번역합니다.")
+          .addStringOption((opt) => opt.setName("문장").setDescription("번역할 텍스트").setRequired(true))
+          .addStringOption((opt) =>
+            opt
+              .setName("언어")
+              .setDescription("원본|대상 언어")
+              .addChoices(
+                { name: "한국어 → 영어", value: "ko|en" },
+                { name: "영어 → 한국어", value: "en|ko" },
+                { name: "한국어 → 일본어", value: "ko|ja" },
+                { name: "일본어 → 한국어", value: "ja|ko" },
+                { name: "한국어 → 중국어", value: "ko|zh-CN" }
+              )
+          )
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("단축url")
+          .setDescription("긴 URL을 실시간으로 짧게 단축합니다.")
+          .addStringOption((opt) => opt.setName("주소").setDescription("https://...").setRequired(true))
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("비밀번호생성")
+          .setDescription("강력한 랜덤 보안 비밀번호를 생성합니다.")
+          .addIntegerOption((opt) => opt.setName("길이").setDescription("8~64자 (기본 16)").setMinValue(8).setMaxValue(64))
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("주사위")
+          .setDescription("N면체 주사위를 굴립니다.")
+          .addIntegerOption((opt) => opt.setName("면수").setDescription("기본 6면체").setMinValue(2).setMaxValue(1000))
+          .addIntegerOption((opt) => opt.setName("개수").setDescription("1~10개").setMinValue(1).setMaxValue(10))
+      )
+      .addSubcommand((sub) => sub.setName("동전던지기").setDescription("앞면 / 뒷면 동전을 던집니다."))
+      .addSubcommand((sub) =>
+        sub
+          .setName("8볼")
+          .setDescription("마법의 8볼에게 질문을 던집니다.")
+          .addStringOption((opt) => opt.setName("질문").setDescription("질문 내용").setRequired(true))
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("궁합")
+          .setDescription("두 사람(또는 이름)의 오늘의 케미 지수를 확인합니다.")
+          .addStringOption((opt) => opt.setName("이름1").setDescription("첫 번째 이름/유저").setRequired(true))
+          .addStringOption((opt) => opt.setName("이름2").setDescription("두 번째 이름/유저").setRequired(true))
+      )
+      .addSubcommand((sub) => sub.setName("랜덤고양이").setDescription("실시간 고양이 사진 API에서 귀여운 고양이를 가져옵니다."))
+      .addSubcommand((sub) => sub.setName("랜덤강아지").setDescription("실시간 강아지 사진 API에서 귀여운 강아지를 가져옵니다."))
+      .addSubcommand((sub) =>
+        sub
+          .setName("베이스64")
+          .setDescription("텍스트를 Base64로 인코딩하거나 디코딩합니다.")
+          .addStringOption((opt) => opt.setName("모드").setDescription("인코딩/디코딩").setRequired(true).addChoices({ name: "인코딩", value: "encode" }, { name: "디코딩", value: "decode" }))
+          .addStringOption((opt) => opt.setName("텍스트").setDescription("변환할 문자열").setRequired(true))
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("해시")
+          .setDescription("문자열의 SHA-256 / MD5 해시값을 계산합니다.")
+          .addStringOption((opt) => opt.setName("텍스트").setDescription("해시할 문자열").setRequired(true))
+      ),
 
     async execute(interaction: ChatInputCommandInteraction) {
       const sub = interaction.options.getSubcommand();
@@ -398,6 +596,138 @@ export const advancedSystemsCommands = [
             ComponentsV2Builder.container([ComponentsV2Builder.text(`# ${EMOJI_STRINGS.HELP} 초성 퀴즈!\n• **문제:** \`${q.q}\`\n• **힌트:** ${q.hint}\n• **정답:** ||${q.a}||`)], 0x5865f2)
           )
         );
+        return;
+      }
+      if (sub === "번역") {
+        const text = interaction.options.getString("문장", true);
+        const langpair = interaction.options.getString("언어") || "ko|en";
+        await interaction.deferReply({ ephemeral: true });
+        const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(langpair)}`);
+        const json: any = res.ok ? await res.json() : null;
+        const translated = json?.responseData?.translatedText || "번역 결과를 가져올 수 없습니다.";
+        await interaction.editReply(
+          ComponentsV2Builder.formatMessage(
+            ComponentsV2Builder.container([ComponentsV2Builder.text(`# ${EMOJI_STRINGS.SORA} 실시간 번역 (${langpair})\n• **원문:** ${text}\n• **번역:** **${translated}**`)], 0x5865f2),
+            true
+          )
+        );
+        return;
+      }
+      if (sub === "단축url") {
+        const url = interaction.options.getString("주소", true).trim();
+        await interaction.deferReply({ ephemeral: true });
+        const res = await fetch(`https://is.gd/create.php?format=simple&url=${encodeURIComponent(url)}`);
+        if (!res.ok) {
+          await interaction.editReply({ content: "유효한 URL(https://...)을 입력해 주세요." });
+          return;
+        }
+        const shortUrl = await res.text();
+        await interaction.editReply(
+          ComponentsV2Builder.formatMessage(
+            ComponentsV2Builder.container([ComponentsV2Builder.text(`# ${EMOJI_STRINGS.SHARE} URL 단축 완료\n• **원본:** ${url}\n• **단축:** ${shortUrl}`)], 0x57f287),
+            true
+          )
+        );
+        return;
+      }
+      if (sub === "비밀번호생성") {
+        const len = interaction.options.getInteger("길이") || 16;
+        const charset = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*_-+=";
+        const bytes = crypto.randomBytes(len);
+        let pw = "";
+        for (let i = 0; i < len; i++) pw += charset[bytes[i] % charset.length];
+        await interaction.reply({ content: `🔐 생성된 보안 비밀번호 (${len}자):\n||\`${pw}\`||`, ephemeral: true });
+        return;
+      }
+      if (sub === "주사위") {
+        const sides = interaction.options.getInteger("면수") || 6;
+        const count = interaction.options.getInteger("개수") || 1;
+        const rolls = Array.from({ length: count }, () => Math.floor(Math.random() * sides) + 1);
+        const sum = rolls.reduce((a, b) => a + b, 0);
+        await interaction.reply(
+          ComponentsV2Builder.formatMessage(
+            ComponentsV2Builder.container([ComponentsV2Builder.text(`# 🎲 ${count}d${sides} 주사위 결과\n• **눈금:** ${rolls.map((r) => `\`${r}\``).join(", ")}\n• **합계:** **${sum}**`)], 0x5865f2)
+          )
+        );
+        return;
+      }
+      if (sub === "동전던지기") {
+        const head = Math.random() < 0.5;
+        await interaction.reply(
+          ComponentsV2Builder.formatMessage(
+            ComponentsV2Builder.container([ComponentsV2Builder.text(`# 🪙 동전 던지기\n결과는 **${head ? "앞면 (HEAD)" : "뒷면 (TAIL)"}** 입니다!`)], 0xfee75c)
+          )
+        );
+        return;
+      }
+      if (sub === "8볼") {
+        const q = interaction.options.getString("질문", true);
+        const answers = ["확실합니다!", "분명히 그럴 거예요.", "좋은 징조입니다.", "아직은 알 수 없어요.", "나중에 다시 물어보세요.", "별로 좋지 않아 보여요.", "절대 아닐 거예요."];
+        const ans = answers[Math.floor(Math.random() * answers.length)];
+        await interaction.reply(
+          ComponentsV2Builder.formatMessage(
+            ComponentsV2Builder.container([ComponentsV2Builder.text(`# 🎱 마법의 8볼\n• **질문:** ${q}\n• **답변:** **${ans}**`)], 0xa855f7)
+          )
+        );
+        return;
+      }
+      if (sub === "궁합") {
+        const n1 = interaction.options.getString("이름1", true);
+        const n2 = interaction.options.getString("이름2", true);
+        const seed = Array.from(`${n1}:${n2}:${new Date().toISOString().slice(0, 10)}`).reduce((a, c) => a + c.charCodeAt(0), 0);
+        const pct = (seed * 37) % 101;
+        const bar = "█".repeat(Math.floor(pct / 10)) + "░".repeat(10 - Math.floor(pct / 10));
+        await interaction.reply(
+          ComponentsV2Builder.formatMessage(
+            ComponentsV2Builder.container([ComponentsV2Builder.text(`# 💘 오늘의 궁합\n**${n1}** ❤️ **${n2}**\n• **케미:** **${pct}%** \`[${bar}]\``)], 0xeb459e)
+          )
+        );
+        return;
+      }
+      if (sub === "랜덤고양이") {
+        await interaction.deferReply();
+        const res = await fetch("https://api.thecatapi.com/v1/images/search");
+        const json: any = res.ok ? await res.json() : [];
+        const url = json?.[0]?.url;
+        if (!url) {
+          await interaction.editReply({ content: "고양이 이미지를 불러오지 못했습니다." });
+          return;
+        }
+        await interaction.editReply(
+          ComponentsV2Builder.formatMessage(
+            ComponentsV2Builder.container([ComponentsV2Builder.text(`# 🐱 오늘의 랜덤 고양이`), { type: 12, items: [{ media: { url } }] }], 0xfee75c)
+          )
+        );
+        return;
+      }
+      if (sub === "랜덤강아지") {
+        await interaction.deferReply();
+        const res = await fetch("https://dog.ceo/api/breeds/image/random");
+        const json: any = res.ok ? await res.json() : null;
+        const url = json?.message;
+        if (!url) {
+          await interaction.editReply({ content: "강아지 이미지를 불러오지 못했습니다." });
+          return;
+        }
+        await interaction.editReply(
+          ComponentsV2Builder.formatMessage(
+            ComponentsV2Builder.container([ComponentsV2Builder.text(`# 🐶 오늘의 랜덤 강아지`), { type: 12, items: [{ media: { url } }] }], 0xfee75c)
+          )
+        );
+        return;
+      }
+      if (sub === "베이스64") {
+        const mode = interaction.options.getString("모드", true);
+        const text = interaction.options.getString("텍스트", true);
+        const out = mode === "encode" ? Buffer.from(text, "utf8").toString("base64") : Buffer.from(text, "base64").toString("utf8");
+        await interaction.reply({ content: `\`\`\`\n${out.slice(0, 1900)}\n\`\`\``, ephemeral: true });
+        return;
+      }
+      if (sub === "해시") {
+        const text = interaction.options.getString("텍스트", true);
+        const sha256 = crypto.createHash("sha256").update(text).digest("hex");
+        const md5 = crypto.createHash("md5").update(text).digest("hex");
+        await interaction.reply({ content: `• **SHA-256:** \`${sha256}\`\n• **MD5:** \`${md5}\``, ephemeral: true });
         return;
       }
       const quote = QUOTES[Math.floor(Math.random() * QUOTES.length)];

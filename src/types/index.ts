@@ -129,6 +129,15 @@ export interface WikiDocument {
   content: string;
   category: string;
   tags: string[];
+  icon?: string;
+  coverColor?: string;
+  coverUrl?: string;
+  parentId?: string;
+  status?: "draft" | "review" | "published";
+  starred?: boolean;
+  locked?: boolean;
+  archived?: boolean;
+  isPublic?: boolean;
   version: number;
   authorId: string;
   createdAt: string;
@@ -140,6 +149,8 @@ export interface WikiDocument {
     editorId: string;
     updatedAt: string;
     summary: string;
+    titleSnapshot?: string;
+    contentSnapshot?: string;
   }>;
 }
 

@@ -192,39 +192,252 @@ export const levelingCommands = [
     },
   },
 
-  // /발로란트상점
+  // /발로란트상점 (Valorant API + Riot Storefront + HenrikDev 실시간 연동)
   {
     data: new SlashCommandBuilder()
       .setName("발로란트상점")
-      .setDescription("오늘의 발로란트 일일 추천 스킨 로테이션 시뮬레이션을 확인합니다."),
+      .setDescription("실시간 발로란트 API 기반 상점·번들·스킨검색·요원정보·전적을 조회합니다.")
+      .addSubcommand((sub) =>
+        sub
+          .setName("일일상점")
+          .setDescription("오늘의 스킨 로테이션(Riot 토큰 입력 시 본인 실상점)을 조회합니다.")
+          .addStringOption((opt) => opt.setName("puuid").setDescription("Riot PUUID (본인 실상점 조회 시)"))
+          .addStringOption((opt) => opt.setName("액세스토큰").setDescription("Riot Access Token (Bearer)"))
+          .addStringOption((opt) => opt.setName("엔타이틀먼트").setDescription("Riot Entitlements JWT"))
+          .addStringOption((opt) =>
+            opt
+              .setName("리전")
+              .setDescription("서버 리전 (기본: kr)")
+              .addChoices(
+                { name: "한국 (kr)", value: "kr" },
+                { name: "아시아태평양 (ap)", value: "ap" },
+                { name: "북미 (na)", value: "na" },
+                { name: "유럽 (eu)", value: "eu" }
+              )
+          )
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("스킨검색")
+          .setDescription("Valorant-API에서 실제 스킨 이름·등급·이미지를 검색합니다.")
+          .addStringOption((opt) => opt.setName("검색어").setDescription("예: 반달, 쿠로나미, 프라임, 팬텀").setRequired(true))
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("번들")
+          .setDescription("Valorant-API에서 최신/인기 스킨 번들을 조회합니다.")
+          .addStringOption((opt) => opt.setName("검색어").setDescription("번들명 필터 (선택)"))
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("요원정보")
+          .setDescription("Valorant-API에서 요원 스킬과 역할을 조회합니다.")
+          .addStringOption((opt) => opt.setName("요원명").setDescription("예: 제트, 레이나, 오멘, 클로브").setRequired(true))
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("전적")
+          .setDescription("Riot ID(닉네임#태그)로 실시간 발로란트 랭크와 MMR을 조회합니다.")
+          .addStringOption((opt) => opt.setName("닉네임").setDescription("Riot 닉네임").setRequired(true))
+          .addStringOption((opt) => opt.setName("태그").setDescription("Riot 태그 (# 제외)").setRequired(true))
+      ),
     async execute(interaction: ChatInputCommandInteraction) {
-      const skins = [
-        "프라임 반달 (1,775 VP)",
-        "약탈자 팬텀 (1,775 VP)",
-        "리버 오퍼레이터 (1,775 VP)",
-        "프로토콜 781-A 팬텀 (2,475 VP)",
-        "에lder플레임 반달 (2,475 VP)",
-        "글리치팝 대거 (4,350 VP)",
-        "아락시스 반달 (2,175 VP)",
-        "쿠로나미 반달 (2,375 VP)",
-      ];
-      const daySeed = new Date().toISOString().slice(0, 10);
-      const picked: string[] = [];
-      for (let i = 0; i < 4; i++) {
-        const idx = (interaction.user.id.charCodeAt(i % interaction.user.id.length) + daySeed.charCodeAt(i) + i * 3) % skins.length;
-        if (!picked.includes(skins[idx])) picked.push(skins[idx]);
-      }
+      const sub = interaction.options.getSubcommand();
+      await interaction.deferReply({ ephemeral: true });
 
-      const container = ComponentsV2Builder.container(
-        [
-          ComponentsV2Builder.text(
-            `# ${EMOJI_STRINGS.SORA} 오늘의 발로란트 일일 상점 (${daySeed})\n<@${interaction.user.id}> 님의 오늘 로테이션:\n\n` +
-              picked.map((s, i) => `${i + 1}. **${s}**`).join("\n")
-          ),
-        ],
-        0xed4245
-      );
-      await interaction.reply(ComponentsV2Builder.formatMessage(container, true));
+      const TIER_VP: Record<string, string> = {
+        "12683d76-48d7-84a3-4e09-6985794f0445": "875 VP (Select)",
+        "0cebb8be-46d7-c12a-d306-e9907bfc5a25": "1,275 VP (Deluxe)",
+        "60bca009-4182-7998-dee7-b8a2558dc369": "1,775 VP (Premium)",
+        "e046854e-406c-37f4-6607-19a9ba8426fc": "2,175 VP (Exclusive)",
+        "411e4a55-4e59-7757-41f0-86a53f101bb5": "2,475 VP (Ultra)",
+      };
+
+      try {
+        if (sub === "일일상점") {
+          const puuid = interaction.options.getString("puuid")?.trim();
+          const accessToken = interaction.options.getString("액세스토큰")?.trim();
+          const entitlements = interaction.options.getString("엔타이틀먼트")?.trim();
+          const region = interaction.options.getString("리전") || "kr";
+
+          const skinsRes = await fetch("https://valorant-api.com/v1/weapons/skins?language=ko-KR");
+          const skinsJson: any = await skinsRes.json();
+          const allSkins: any[] = Array.isArray(skinsJson?.data) ? skinsJson.data : [];
+
+          if (puuid && accessToken && entitlements) {
+            const storeRes = await fetch(`https://pd.${region}.a.pvp.net/store/v3/storefront/${puuid}`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                "X-Riot-Entitlements-JWT": entitlements,
+                "X-Riot-ClientPlatform": "ew0KCSJwbGF0Zm9ybVR5cGUiOiAiUEMiLA0KCSJwbGF0Zm9ybU9TIjogIldpbmRvd3MiLA0KCSJwbGF0Zm9ybU9TVmVyc2lvbiI6ICIxMC4wLjE5MDQyLjEuMjU2LjY0Yml0IiwNCgkicGxhdGZvcm1DaGlwc2V0IjogIlVua25vd24iDQp9",
+                "X-Riot-ClientVersion": "release-09.08-shipping-7-2854572",
+                "Content-Type": "application/json",
+              },
+              body: "{}",
+            });
+            if (!storeRes.ok) {
+              throw new Error(`Riot 상점 API 오류 (${storeRes.status}): 토큰 또는 PUUID를 확인해 주세요.`);
+            }
+            const storeData: any = await storeRes.json();
+            const offerIds: string[] = storeData?.SkinsPanelLayout?.SingleItemOffers || [];
+            const remainSec: number = storeData?.SkinsPanelLayout?.SingleItemOffersRemainingDurationInSeconds || 0;
+            const remainH = Math.floor(remainSec / 3600);
+            const remainM = Math.floor((remainSec % 3600) / 60);
+
+            const matched = offerIds.map((oid) => {
+              const found = allSkins.find((s) => s.levels?.some((lv: any) => lv.uuid === oid));
+              const vp = found?.contentTierUuid ? TIER_VP[found.contentTierUuid] || "VP 미상" : "VP 미상";
+              return {
+                name: found?.displayName || oid,
+                vp,
+                icon: found?.displayIcon || found?.levels?.[0]?.displayIcon || "",
+              };
+            });
+
+            const children: any[] = [
+              ComponentsV2Builder.text(
+                `# ${EMOJI_STRINGS.SORA} 실시간 Riot 개인 일일 상점\n• **리전:** \`${region.toUpperCase()}\` | **남은 시간:** ${remainH}시간 ${remainM}분\n\n` +
+                  matched.map((m, i) => `${i + 1}. **${m.name}** — ${m.vp}`).join("\n")
+              ),
+            ];
+            const mediaItems = matched.filter((m) => m.icon).slice(0, 4).map((m) => ({ media: { url: m.icon } }));
+            if (mediaItems.length > 0) children.push({ type: 12, items: mediaItems });
+
+            await interaction.editReply(ComponentsV2Builder.formatMessage(ComponentsV2Builder.container(children, 0xed4245), true));
+            return;
+          }
+
+          // Live Valorant-API daily rotation (premium+ skins from live API)
+          const premiumSkins = allSkins.filter(
+            (s) => s.contentTierUuid && TIER_VP[s.contentTierUuid] && s.displayIcon && !s.displayName.includes("기본")
+          );
+          const daySeed = new Date().toISOString().slice(0, 10);
+          const picked: any[] = [];
+          const seedNum = Array.from(interaction.user.id + daySeed).reduce((a, c) => a + c.charCodeAt(0), 0);
+          for (let i = 0; i < 4 && premiumSkins.length > 0; i++) {
+            const idx = (seedNum + i * 7919) % premiumSkins.length;
+            picked.push(premiumSkins[idx]);
+          }
+
+          const children: any[] = [
+            ComponentsV2Builder.text(
+              `# ${EMOJI_STRINGS.SORA} 발로란트 일일 상점 (Valorant-API 실시간 DB)\n• **날짜:** ${daySeed} | **대상:** <@${interaction.user.id}>\n• **참고:** 본인 실상점 조회는 \`puuid\`, \`액세스토큰\`, \`엔타이틀먼트\` 옵션을 함께 입력하세요.\n\n` +
+                picked.map((s, i) => `${i + 1}. **${s.displayName}** — ${TIER_VP[s.contentTierUuid] || "스킨"}`).join("\n")
+            ),
+          ];
+          const mediaItems = picked.filter((s) => s.displayIcon).slice(0, 4).map((s) => ({ media: { url: s.displayIcon } }));
+          if (mediaItems.length > 0) children.push({ type: 12, items: mediaItems });
+
+          await interaction.editReply(ComponentsV2Builder.formatMessage(ComponentsV2Builder.container(children, 0xed4245), true));
+          return;
+        }
+
+        if (sub === "스킨검색") {
+          const query = interaction.options.getString("검색어", true).trim().toLowerCase();
+          const res = await fetch("https://valorant-api.com/v1/weapons/skins?language=ko-KR");
+          const json: any = await res.json();
+          const matches = (json?.data || [])
+            .filter((s: any) => s.displayName?.toLowerCase().includes(query) && s.displayIcon)
+            .slice(0, 8);
+
+          if (matches.length === 0) {
+            await interaction.editReply({ content: `'${query}'와 일치하는 스킨을 찾지 못했습니다.` });
+            return;
+          }
+          const children: any[] = [
+            ComponentsV2Builder.text(
+              `# ${EMOJI_STRINGS.SORA} 발로란트 스킨 검색: '${query}'\n` +
+                matches.map((s: any, i: number) => `${i + 1}. **${s.displayName}** — ${TIER_VP[s.contentTierUuid] || "일반/배틀패스"}`).join("\n")
+            ),
+          ];
+          const imgs = matches.slice(0, 4).map((s: any) => ({ media: { url: s.displayIcon } }));
+          if (imgs.length > 0) children.push({ type: 12, items: imgs });
+          await interaction.editReply(ComponentsV2Builder.formatMessage(ComponentsV2Builder.container(children, 0xed4245), true));
+          return;
+        }
+
+        if (sub === "번들") {
+          const query = (interaction.options.getString("검색어") || "").trim().toLowerCase();
+          const res = await fetch("https://valorant-api.com/v1/bundles?language=ko-KR");
+          const json: any = await res.json();
+          const list = (json?.data || []).filter((b: any) => b.displayIcon);
+          const filtered = query ? list.filter((b: any) => b.displayName?.toLowerCase().includes(query)) : list.slice(-5).reverse();
+          const picks = filtered.slice(0, 4);
+          if (picks.length === 0) {
+            await interaction.editReply({ content: "조건에 맞는 번들이 없습니다." });
+            return;
+          }
+          const children: any[] = [
+            ComponentsV2Builder.text(
+              `# ${EMOJI_STRINGS.SORA} 발로란트 번들 목록 (Valorant-API)\n` +
+                picks.map((b: any, i: number) => `${i + 1}. **${b.displayName}**${b.extraDescription ? ` — ${b.extraDescription}` : ""}`).join("\n")
+            ),
+            { type: 12, items: picks.map((b: any) => ({ media: { url: b.displayIcon } })) },
+          ];
+          await interaction.editReply(ComponentsV2Builder.formatMessage(ComponentsV2Builder.container(children, 0xed4245), true));
+          return;
+        }
+
+        if (sub === "요원정보") {
+          const name = interaction.options.getString("요원명", true).trim().toLowerCase();
+          const res = await fetch("https://valorant-api.com/v1/agents?isPlayableCharacter=true&language=ko-KR");
+          const json: any = await res.json();
+          const agent = (json?.data || []).find((a: any) => a.displayName?.toLowerCase().includes(name));
+          if (!agent) {
+            await interaction.editReply({ content: `'${name}' 요원을 찾을 수 없습니다.` });
+            return;
+          }
+          const abilities = (agent.abilities || [])
+            .filter((ab: any) => ab.displayName)
+            .map((ab: any) => `• **${ab.slot} - ${ab.displayName}:** ${(ab.description || "").slice(0, 90)}`)
+            .join("\n");
+          const children: any[] = [
+            ComponentsV2Builder.text(
+              `# ${EMOJI_STRINGS.SORA} 요원 정보: ${agent.displayName}\n• **역할군:** ${agent.role?.displayName || "미상"}\n• **소개:** ${agent.description}\n\n### 스킬\n${abilities}`
+            ),
+          ];
+          if (agent.fullPortrait || agent.displayIcon) {
+            children.push({ type: 12, items: [{ media: { url: agent.fullPortrait || agent.displayIcon } }] });
+          }
+          await interaction.editReply(ComponentsV2Builder.formatMessage(ComponentsV2Builder.container(children, 0xed4245), true));
+          return;
+        }
+
+        if (sub === "전적") {
+          const name = interaction.options.getString("닉네임", true).trim();
+          const tag = interaction.options.getString("태그", true).trim().replace(/^#/, "");
+          const headers: Record<string, string> = {};
+          if (process.env.HENRIK_API_KEY) headers.Authorization = process.env.HENRIK_API_KEY;
+
+          const accRes = await fetch(`https://api.henrikdev.xyz/valorant/v1/account/${encodeURIComponent(name)}/${encodeURIComponent(tag)}`, { headers });
+          if (!accRes.ok) {
+            throw new Error(`전적 API 조회 실패 (${accRes.status}): Riot ID 또는 API 키(HENRIK_API_KEY)를 확인하세요.`);
+          }
+          const accJson: any = await accRes.json();
+          const acc = accJson?.data;
+          const region = acc?.region || "kr";
+          const mmrRes = await fetch(`https://api.henrikdev.xyz/valorant/v2/mmr/${region}/${encodeURIComponent(name)}/${encodeURIComponent(tag)}`, { headers });
+          const mmrJson: any = mmrRes.ok ? await mmrRes.json() : null;
+          const cur = mmrJson?.data?.current_data;
+
+          const children: any[] = [
+            ComponentsV2Builder.text(
+              `# ${EMOJI_STRINGS.SORA} 발로란트 전적: ${acc?.name}#${acc?.tag}\n` +
+                `• **리전:** \`${region.toUpperCase()}\` | **계정 레벨:** Lv.${acc?.account_level ?? "-"}\n` +
+                `• **현재 티어:** **${cur?.currenttierpatched || "언랭크"}** (${cur?.ranking_in_tier ?? 0} RR)\n` +
+                `• **최고 티어:** ${mmrJson?.data?.highest_rank?.patched_tier || "-"} (${mmrJson?.data?.highest_rank?.season || "-"})`
+            ),
+          ];
+          if (acc?.card?.wide || acc?.card?.small) {
+            children.push({ type: 12, items: [{ media: { url: acc.card.wide || acc.card.small } }] });
+          }
+          await interaction.editReply(ComponentsV2Builder.formatMessage(ComponentsV2Builder.container(children, 0xed4245), true));
+          return;
+        }
+      } catch (err: any) {
+        await interaction.editReply({ content: `발로란트 API 오류: ${err.message}` });
+      }
     },
   },
 ];

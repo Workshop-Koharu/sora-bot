@@ -11,10 +11,11 @@ import { EMOJI_STRINGS } from "../constants/emojis.js";
 
 export function buildWikiListContainer(guildId: string, categoryFilter: string, page: number) {
   const data = StorageManager.getGuildData(guildId);
+  const activeDocs = data.wikiDocuments.filter((d) => !d.archived);
   const docs =
     categoryFilter && categoryFilter !== "all"
-      ? data.wikiDocuments.filter((d) => d.category.toLowerCase() === categoryFilter.toLowerCase())
-      : data.wikiDocuments;
+      ? activeDocs.filter((d) => d.category.toLowerCase() === categoryFilter.toLowerCase())
+      : activeDocs;
 
   const perPage = 6;
   const totalPages = Math.max(1, Math.ceil(docs.length / perPage));
@@ -25,16 +26,16 @@ export function buildWikiListContainer(guildId: string, categoryFilter: string, 
     slice.length > 0
       ? slice.map(
           (d, i) =>
-            `${(safePage - 1) * perPage + i + 1}. **${d.title}** (\`${d.slug}\`) — v${d.version} | 분류: \`${d.category}\` | 소유자: <@${d.authorId}> | 갱신: <t:${Math.floor(new Date(d.updatedAt).getTime() / 1000)}:R>`
+            `${(safePage - 1) * perPage + i + 1}. ${d.starred ? "⭐ " : ""}${d.icon || "📄"} **${d.title}** (\`${d.slug}\`) — v${d.version} | \`${d.status || "published"}\` | 분류: \`${d.category}\` | 갱신: <t:${Math.floor(new Date(d.updatedAt).getTime() / 1000)}:R>`
         )
-      : ["조건에 맞는 위키 문서가 없습니다."];
+      : ["조건에 맞는 독스(위키) 문서가 없습니다. 웹 워크스페이스에서도 작성할 수 있습니다."];
 
-  const categories = Array.from(new Set(["all", ...data.wikiDocuments.map((d) => d.category)])).slice(0, 25);
+  const categories = Array.from(new Set(["all", ...activeDocs.map((d) => d.category)])).slice(0, 25);
 
   return ComponentsV2Builder.container(
     [
       ComponentsV2Builder.text(
-        `# ${EMOJI_STRINGS.KCS} 서버 위키 문서 목록\n• **분류 필터:** \`${categoryFilter || "all"}\` | **페이지:** ${safePage} / ${totalPages} (총 ${docs.length}개)\n\n${lines.join("\n")}`
+        `# ${EMOJI_STRINGS.KCS} Sora 독스 (Notion 워크스페이스)\n• **분류:** \`${categoryFilter || "all"}\` | **페이지:** ${safePage} / ${totalPages} (총 ${docs.length}개)\n• **웹 노션 에디터:** https://sora.koharu.live/docs?guild=${guildId}\n\n${lines.join("\n")}`
       ),
       ComponentsV2Builder.separator(true, 1),
       ComponentsV2Builder.actionRow(
@@ -73,7 +74,19 @@ export const wikiCommands = [
       .addStringOption((opt) => opt.setName("제목").setDescription("문서 제목").setRequired(true))
       .addStringOption((opt) => opt.setName("내용").setDescription("문서 본문 (Markdown)").setRequired(true))
       .addStringOption((opt) => opt.setName("분류").setDescription("분류 (기본: 일반)"))
-      .addStringOption((opt) => opt.setName("태그").setDescription("쉼표(,) 구분 태그")),
+      .addStringOption((opt) => opt.setName("태그").setDescription("쉼표(,) 구분 태그"))
+      .addStringOption((opt) => opt.setName("아이콘").setDescription("이모지 아이콘 (예: 📘, ⚡, 🛡️)"))
+      .addStringOption((opt) => opt.setName("상위문서").setDescription("하위 페이지로 넣을 상위 문서 슬러그"))
+      .addStringOption((opt) =>
+        opt
+          .setName("상태")
+          .setDescription("문서 상태")
+          .addChoices(
+            { name: "게시됨 (published)", value: "published" },
+            { name: "검토중 (review)", value: "review" },
+            { name: "초안 (draft)", value: "draft" }
+          )
+      ),
 
     async execute(interaction: ChatInputCommandInteraction) {
       if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
@@ -87,6 +100,9 @@ export const wikiCommands = [
       const category = interaction.options.getString("분류")?.trim() || "일반";
       const tagsRaw = interaction.options.getString("태그") || "";
       const tags = Array.from(new Set(tagsRaw.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean)));
+      const icon = interaction.options.getString("아이콘")?.trim() || "📄";
+      const parentSlug = interaction.options.getString("상위문서")?.trim();
+      const status = (interaction.options.getString("상태") as "draft" | "review" | "published") || "published";
 
       if (!slug || !title || !content) {
         await interaction.reply({ content: "슬러그, 제목, 내용은 필수 입력 항목입니다.", ephemeral: true });
@@ -94,13 +110,18 @@ export const wikiCommands = [
       }
 
       try {
-        const doc = WikiService.createDocument(interaction.guild.id, interaction.user.id, slug, title, content, category, tags);
-        StorageManager.recordOperation(interaction.guild.id, "wiki_create", interaction.user.id, `위키 작성: ${doc.slug}`, doc.id);
+        const parentDoc = parentSlug ? WikiService.getDocument(interaction.guild.id, parentSlug) : undefined;
+        const doc = WikiService.createDocument(interaction.guild.id, interaction.user.id, slug, title, content, category, tags, {
+          icon,
+          parentId: parentDoc?.id || "",
+          status,
+        });
+        StorageManager.recordOperation(interaction.guild.id, "wiki_create", interaction.user.id, `독스 작성: ${doc.slug}`, doc.id);
 
         const container = ComponentsV2Builder.container(
           [
             ComponentsV2Builder.text(
-              `# ${EMOJI_STRINGS.CHECK} 위키 문서 작성 완료\n• **식별자(ID):** \`${doc.id}\` (\`${doc.slug}\`)\n• **제목:** ${doc.title}\n• **버전:** v${doc.version} | **생성자:** <@${doc.authorId}>\n• **생성 시각:** <t:${Math.floor(new Date(doc.createdAt).getTime() / 1000)}:F>`
+              `# ${EMOJI_STRINGS.CHECK} 독스(Notion) 문서 작성 완료\n• **문서:** ${doc.icon} **${doc.title}** (\`${doc.slug}\`)\n• **상태:** \`${doc.status}\` | **버전:** v${doc.version}\n• **웹 에디터:** https://sora.koharu.live/docs?guild=${interaction.guild.id}&doc=${doc.slug}`
             ),
           ],
           0x57f287
