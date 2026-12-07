@@ -330,24 +330,31 @@ async function handleButton(interaction: ButtonInteraction) {
     const targetChannel = (await guild.channels.fetch(state.channelId).catch(() => null)) as TextChannel | null;
     if (targetChannel && targetChannel.isTextBased()) {
       const buttons = [];
-      if (state.methods.includes("phone")) buttons.push(ComponentsV2Builder.button("휴대폰 인증 (Sendwich)", "user_verify_phone", ButtonStyle.Primary));
-      if (state.methods.includes("email")) buttons.push(ComponentsV2Builder.button("이메일 인증", "user_verify_email", ButtonStyle.Primary));
-      if (state.methods.includes("button")) buttons.push(ComponentsV2Builder.button("간편 인증", "user_verify_button", ButtonStyle.Success));
-      if (state.methods.includes("captcha")) buttons.push(ComponentsV2Builder.button("캡챠 인증", "user_verify_captcha", ButtonStyle.Secondary));
+      if (state.methods.includes("phone")) buttons.push(ComponentsV2Builder.button("📱 휴대폰 인증 (Sendwich)", "user_verify_phone", ButtonStyle.Secondary));
+      if (state.methods.includes("email")) buttons.push(ComponentsV2Builder.button("✉️ 이메일 인증", "user_verify_email", ButtonStyle.Secondary));
+      if (state.methods.includes("button")) buttons.push(ComponentsV2Builder.button("✅ 간편 인증", "user_verify_button", ButtonStyle.Secondary));
+      if (state.methods.includes("captcha")) buttons.push(ComponentsV2Builder.button("🔐 캡챠 인증", "user_verify_captcha", ButtonStyle.Secondary));
 
       const roleSummary = state.methods
         .map((m: string) => `• **${METHOD_NAMES[m] || m}** → <@&${state.roleMappings[m]}>`)
         .join("\n");
 
+      const firstMappedRole = state.methods.map((m: string) => state.roleMappings[m]).find(Boolean);
+      const roleMention = firstMappedRole ? `<@&${firstMappedRole}>` : "@유저";
+
       const vCfg = data.verification;
       const vTitle = (vCfg.embedTitle || `{server} 서버 공식 멤버 인증`).replace(/{server}/g, guild.name);
-      const vDesc = (vCfg.embedDescription || "서버의 원활한 이용과 보안을 위해 아래 인증 수단을 진행해 주세요.").replace(/{server}/g, guild.name);
-      const vFooter = vCfg.embedFooter !== undefined ? vCfg.embedFooter : "동일 역할을 지급하는 수단 중 1개만 인증할 수 있습니다.";
-      const vRoleBlock = vCfg.showRoleSummary !== false ? `\n\n${roleSummary}` : "";
-      const vFooterBlock = vFooter ? `\n\n> ${vFooter}` : "";
+      const vDesc = (
+        vCfg.embedDescription ||
+        "서버의 원활한 이용과 보안을 위해 인증을 완료해 주세요.\n아래 인증 수단 중 하나를 선택하여 진행하시면 인증 역할({role})이 자동 부여됩니다."
+      )
+        .replace(/{server}/g, guild.name)
+        .replace(/{role}/g, roleMention);
+      const vFooter = vCfg.embedFooter ? `\n\n> ${vCfg.embedFooter}` : "";
+      const vRoleBlock = vCfg.showRoleSummary === true ? `\n\n${roleSummary}` : "";
 
       const panelChildren: any[] = [
-        ComponentsV2Builder.text(`# ${EMOJI_STRINGS.SORA} ${vTitle}\n${vDesc}${vRoleBlock}${vFooterBlock}`),
+        ComponentsV2Builder.text(`# ${EMOJI_STRINGS.SORA} ${vTitle}\n${vDesc}${vRoleBlock}${vFooter}`),
       ];
       if (vCfg.embedImageUrl) {
         panelChildren.push({ type: 12, items: [{ media: { url: vCfg.embedImageUrl } }] });
@@ -359,7 +366,11 @@ async function handleButton(interaction: ButtonInteraction) {
         panelChildren,
         parseColor(vCfg.embedColor, 0x5865f2)
       );
-      await targetChannel.send(ComponentsV2Builder.formatMessage(publicPanel));
+      const sentMsg = await targetChannel.send(ComponentsV2Builder.formatMessage(publicPanel));
+      if (sentMsg?.id) {
+        data.verification.messageId = sentMsg.id;
+        StorageManager.saveGuildData(data);
+      }
     }
 
     const done = ComponentsV2Builder.container(
