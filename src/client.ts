@@ -2,6 +2,8 @@ import {
   Client,
   Collection,
   GatewayIntentBits,
+  InteractionContextType,
+  PermissionFlagsBits,
   REST,
   Routes,
 } from "discord.js";
@@ -22,6 +24,7 @@ import { loggingCommands } from "./commands/logging.js";
 import { levelingCommands } from "./commands/leveling.js";
 import { communityExtraCommands } from "./commands/community-extra.js";
 import { adminExtraCommands } from "./commands/admin-extra.js";
+import { advancedSystemsCommands } from "./commands/advanced-systems.js";
 
 export function createDiscordClient(): Client {
   return new Client({
@@ -57,13 +60,22 @@ export function getAllCommands(): any[] {
     ...levelingCommands,
     ...communityExtraCommands,
     ...adminExtraCommands,
+    ...advancedSystemsCommands,
   ];
 }
 
 export async function registerCommands(token: string, clientId: string, guildId?: string) {
   const rest = new REST({ version: "10" }).setToken(token);
   const commands = getAllCommands();
-  const payload = commands.map((c) => c.data.toJSON());
+  const payload = commands.map((c) => {
+    const json = c.data.toJSON();
+    if (json.default_member_permissions) {
+      json.default_member_permissions = PermissionFlagsBits.Administrator.toString();
+      json.contexts = [InteractionContextType.Guild];
+      json.dm_permission = false;
+    }
+    return json;
+  });
 
   console.log(`[Sora] Registering ${payload.length} slash commands...`);
 

@@ -255,7 +255,7 @@ export const moderationCommands = [
     data: new SlashCommandBuilder()
       .setName("타임아웃")
       .setDescription("대상 멤버의 현재 상태를 확인하고 지정 시간(분) 동안 타임아웃합니다. (운영진 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .addUserOption((opt) => opt.setName("유저").setDescription("대상 유저").setRequired(true))
       .addIntegerOption((opt) => opt.setName("분").setDescription("타임아웃 시간 (1~40320분)").setRequired(true).setMinValue(1).setMaxValue(40320))
       .addStringOption((opt) => opt.setName("사유").setDescription("사유")),
@@ -322,7 +322,7 @@ export const moderationCommands = [
     data: new SlashCommandBuilder()
       .setName("타임아웃해제")
       .setDescription("현재 타임아웃 상태를 확인한 뒤 타임아웃을 해제합니다. (운영진 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .addUserOption((opt) => opt.setName("유저").setDescription("대상 유저").setRequired(true))
       .addStringOption((opt) => opt.setName("사유").setDescription("해제 사유 (필수 기록)").setRequired(true)),
 
@@ -390,7 +390,7 @@ export const moderationCommands = [
     data: new SlashCommandBuilder()
       .setName("킥")
       .setDescription("대상 멤버를 서버에서 추방합니다. (운영진 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .addUserOption((opt) => opt.setName("유저").setDescription("추방할 유저").setRequired(true))
       .addStringOption((opt) => opt.setName("사유").setDescription("추방 사유")),
 
@@ -454,7 +454,7 @@ export const moderationCommands = [
     data: new SlashCommandBuilder()
       .setName("밴")
       .setDescription("대상 유저를 서버에서 차단합니다. (운영진 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .addUserOption((opt) => opt.setName("유저").setDescription("차단할 유저").setRequired(true))
       .addStringOption((opt) => opt.setName("사유").setDescription("차단 사유")),
 
@@ -514,7 +514,7 @@ export const moderationCommands = [
     data: new SlashCommandBuilder()
       .setName("밴해제")
       .setDescription("차단 상태를 확인한 뒤 차단을 해제합니다. (운영진 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .addStringOption((opt) => opt.setName("유저id").setDescription("차단 해제할 유저 ID").setRequired(true))
       .addStringOption((opt) => opt.setName("사유").setDescription("해제 사유")),
 
@@ -574,7 +574,7 @@ export const moderationCommands = [
     data: new SlashCommandBuilder()
       .setName("차단목록")
       .setDescription("서버의 차단 목록을 조건별로 페이지 단위 조회합니다. (운영진 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .addStringOption((opt) => opt.setName("검색어").setDescription("유저명, ID 또는 사유 필터")),
 
     async execute(interaction: ChatInputCommandInteraction) {
@@ -606,7 +606,7 @@ export const moderationCommands = [
     data: new SlashCommandBuilder()
       .setName("청소")
       .setDescription("메시지를 정밀 필터링하여 대량 삭제합니다. (운영진 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .addIntegerOption((opt) => opt.setName("개수").setDescription("삭제할 개수 (1~100)").setRequired(true).setMinValue(1).setMaxValue(100))
       .addUserOption((opt) => opt.setName("유저").setDescription("특정 유저의 메시지만 삭제"))
       .addStringOption((opt) =>

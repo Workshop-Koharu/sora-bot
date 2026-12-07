@@ -18,7 +18,7 @@ export const channelCommands = [
     data: new SlashCommandBuilder()
       .setName("채널잠금")
       .setDescription("지정 채널(또는 현재 채널)의 메시지 전송을 잠그거나 해제합니다. (관리자 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .addStringOption((opt) =>
         opt
           .setName("동작")
@@ -130,7 +130,7 @@ export const channelCommands = [
     data: new SlashCommandBuilder()
       .setName("채널삭제")
       .setDescription("지정 채널(또는 현재 채널)을 삭제합니다. 실행 전 확인을 거칩니다. (관리자 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .addChannelOption((opt) =>
         opt.setName("채널").setDescription("삭제할 채널 (미지정 시 현재 보고 있는 채널)")
       ),
@@ -179,7 +179,7 @@ export const channelCommands = [
     data: new SlashCommandBuilder()
       .setName("채널설정")
       .setDescription("채널 이름 및 역할별 모든 Discord 권한을 세부 설정합니다. (관리자 전용)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .addChannelOption((opt) =>
         opt.setName("채널").setDescription("설정할 채널 (미지정 시 현재 채널)")
       ),

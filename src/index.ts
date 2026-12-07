@@ -77,6 +77,26 @@ client.once(Events.ClientReady, async (readyClient) => {
           }
         }
 
+        // 1.5 Scheduled One-Shot Announcements
+        if (data.scheduledAnnouncements && data.scheduledAnnouncements.length > 0) {
+          let schedChanged = false;
+          for (const ann of data.scheduledAnnouncements) {
+            if (!ann.sent && now >= new Date(ann.sendAt).getTime()) {
+              const ch = (await guild.channels.fetch(ann.channelId).catch(() => null)) as TextChannel | null;
+              if (ch && ch.isTextBased()) {
+                const container = ComponentsV2Builder.container(
+                  [ComponentsV2Builder.text(`# ${EMOJI_STRINGS.KCS} ${ann.title}\n\n${ann.content}`)],
+                  0x5865f2
+                );
+                await ch.send(ComponentsV2Builder.formatMessage(container)).catch(() => {});
+              }
+              ann.sent = true;
+              schedChanged = true;
+            }
+          }
+          if (schedChanged) StorageManager.saveGuildData(data);
+        }
+
         // 2. Voice Active Mic XP
         if (data.leveling?.enabled) {
           let xpChanged = false;
@@ -142,6 +162,49 @@ client.on(Events.MessageCreate, async (message: Message) => {
         color: 0xed4245,
       });
       return;
+    }
+  }
+
+  // 1.5 Banned Words Check
+  if (data.bannedWords && data.bannedWords.length > 0 && !message.member?.permissions.has("Administrator")) {
+    const lower = message.content.toLowerCase();
+    const hitWord = data.bannedWords.find((w) => lower.includes(w.toLowerCase()));
+    if (hitWord) {
+      await message.delete().catch(() => {});
+      if (data.bannedWordAction === "warn") {
+        data.warnings.unshift({
+          id: `warn_${Date.now()}`,
+          guildId: guild.id,
+          userId: message.author.id,
+          moderatorId: client.user?.id || "sora",
+          reason: `금지어 사용 (${hitWord})`,
+          createdAt: new Date().toISOString(),
+          active: true,
+        });
+        StorageManager.saveGuildData(data);
+      } else if (data.bannedWordAction === "timeout" && message.member?.moderatable) {
+        await message.member.timeout(5 * 60 * 1000, `금지어 사용 (${hitWord})`).catch(() => {});
+      }
+      await LogService.sendLog(guild, "moderation", {
+        title: "금지어 자동 차단",
+        description: `• **작성자:** <@${message.author.id}>\n• **감지 단어:** \`${hitWord}\`\n• **조치:** \`${data.bannedWordAction || "delete"}\``,
+        color: 0xed4245,
+      });
+      return;
+    }
+  }
+
+  // 1.8 Auto-Responder Triggers
+  if (data.autoResponders && data.autoResponders.length > 0) {
+    const msgLower = message.content.trim().toLowerCase();
+    for (const ar of data.autoResponders) {
+      if (!ar.enabled) continue;
+      const kw = ar.keyword.toLowerCase();
+      const matched = ar.matchType === "exact" ? msgLower === kw : msgLower.includes(kw);
+      if (matched) {
+        await message.reply({ content: ar.response, allowedMentions: { repliedUser: false } }).catch(() => {});
+        break;
+      }
     }
   }
 

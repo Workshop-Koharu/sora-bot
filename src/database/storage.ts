@@ -179,6 +179,10 @@ export class StorageManager {
       rolePanels: [],
       backups: [],
       questProgress: {},
+      autoResponders: [],
+      scheduledAnnouncements: [],
+      bannedWords: [],
+      bannedWordAction: "delete",
     };
   }
 

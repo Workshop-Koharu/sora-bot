@@ -285,4 +285,21 @@ export interface GuildDataStore {
     snapshot: any;
   }>;
   questProgress?: Record<string, { date: string; claimed: boolean }>;
+  autoResponders?: Array<{
+    id: string;
+    keyword: string;
+    matchType: "contains" | "exact";
+    response: string;
+    enabled: boolean;
+  }>;
+  scheduledAnnouncements?: Array<{
+    id: string;
+    channelId: string;
+    title: string;
+    content: string;
+    sendAt: string;
+    sent: boolean;
+  }>;
+  bannedWords?: string[];
+  bannedWordAction?: "delete" | "warn" | "timeout";
 }
